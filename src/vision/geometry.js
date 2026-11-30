@@ -207,3 +207,33 @@ export function minSideLength(c) {
   }
   return min;
 }
+
+/**
+ * For each square (a1 = 0), the neighbouring squares just behind it as the
+ * camera sees it: a piece standing on the square can overlap them in the
+ * picture, so a change there may just be the piece's top.
+ */
+export function spillMap(corners, rotation) {
+  const H = boardToImage(corners);
+  const centre = (f, r) => {
+    const [gx, gy] = squareToGrid(f, r, rotation);
+    return applyHomography(H, gx + 0.5, gy + 0.5);
+  };
+  const out = [];
+  for (let i = 0; i < 64; i++) {
+    const f = i % 8;
+    const r = Math.floor(i / 8);
+    const [x, y] = centre(f, r);
+    const behind = [];
+    for (let df = -1; df <= 1; df++) {
+      for (let dr = -1; dr <= 1; dr++) {
+        if ((!df && !dr) || f + df < 0 || f + df > 7 || r + dr < 0 || r + dr > 7) continue;
+        const [nx, ny] = centre(f + df, r + dr);
+        // "Behind" = higher up in the picture (pieces stand up the screen).
+        if ((y - ny) / Math.hypot(nx - x, ny - y) > 0.3) behind.push((r + dr) * 8 + f + df);
+      }
+    }
+    out.push(behind);
+  }
+  return out;
+}

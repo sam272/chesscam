@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>KnightVision detection benchmark</title></head>
+<body style="font: 14px system-ui; margin: 16px">
+  <h1>Detection benchmark</h1>
+  <p>Call <code>runBench({ azimuth, elevation, noise, style, retries })</code> from the console.</p>
+  <script type="module">
+    import { runBench } from './bench.js';
+    window.runBench = runBench;
+    window.benchReady = true;
+  </script>
+</body>
+</html>

@@ -4,7 +4,7 @@ import { test, assert, eq } from './harness.js';
 import { Chess } from '../vendor/chessjs/chess.js';
 import { SimulatedBoard } from '../src/sources/simulator.js';
 import { findBoard, BoardSearch } from '../src/vision/boardFinder.js';
-import { fitHomography, applyHomography, homographyFromPoints, cellMapForRotation } from '../src/vision/geometry.js';
+import { fitHomography, applyHomography, homographyFromPoints, cellMapForRotation, spillMap } from '../src/vision/geometry.js';
 import { placementFromFen } from '../src/vision/matcher.js';
 import { VISION } from '../src/config.js';
 
@@ -141,8 +141,8 @@ test('a whole game can be played on automatically found corners', async () => {
     sim.hand = null;
     for (let i = 0; i < 20 && !settled; i++) frame();
     tracker.removeEventListener('settled', on);
-    const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true })), cellsToSquares(settled.change, rotation), MATCH);
-    const d = decide({ ranked, maxZ: settled.max, changedCount: settled.changedCount }, MATCH, VISION);
+    const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true })), cellsToSquares(settled.change, rotation), MATCH, spillMap(found.corners, rotation));
+    const d = decide({ ranked, maxChange: settled.maxChange, changedCount: settled.changedCount }, MATCH, VISION);
     eq(`${d.status} ${d.best?.key}`, `confident ${from}${to}`);
     chess.move({ from, to });
     tracker.setReference(settled.features);

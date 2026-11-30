@@ -192,6 +192,18 @@ button.link {
 
 .cal-board { max-width: 280px; margin: 8px 0; }
 
+.camera-controls { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 8px 0; }
+.field-inline { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.field-inline select {
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  max-width: 60vw;
+}
+.field-inline input[type="range"] { width: 140px; }
+
 /* ----------------------------------------------------------------- game */
 .game-layout { display: grid; gap: 12px; }
 @media (min-width: 820px), (orientation: landscape) and (min-width: 600px) {

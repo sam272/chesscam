@@ -13,6 +13,14 @@ const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 const HEIGHT = { p: 0.75, n: 0.95, b: 1.05, r: 0.85, q: 1.25, k: 1.4 };
 const FILES = 'abcdefgh';
 
+// 'standard': white/black plastic pieces. 'wood': boxwood and dark-stained
+// pieces on a maple/walnut board — light pieces on light squares and dark
+// pieces on dark squares are hard to tell apart, like many real sets.
+const STYLES = {
+  standard: { light: [236, 215, 180], dark: [169, 119, 79], white: ['#f3efe4', '#3b3b3b'], black: ['#232323', '#8c8c8c'] },
+  wood: { light: [233, 210, 168], dark: [140, 94, 58], white: ['#e6cc9c', '#9c8158'], black: ['#4a2e1c', '#6e4d36'] },
+};
+
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -27,7 +35,7 @@ export class SimulatedBoard extends EventTarget {
    *   0 = behind White, 90 = beside the h-file, 180 = behind Black.
    * elevation: camera angle above the table, degrees.
    */
-  constructor({ width = 640, height = 480, azimuth = 75, elevation = 58, noise = 5, interactive = true } = {}) {
+  constructor({ width = 640, height = 480, azimuth = 75, elevation = 58, noise = 5, style = 'standard', interactive = true } = {}) {
     super();
     this.kind = 'simulator';
     this.canvas = document.createElement('canvas');
@@ -36,6 +44,7 @@ export class SimulatedBoard extends EventTarget {
     this.canvas.className = 'sim-canvas';
     this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
     this.noise = noise;
+    this.style = STYLES[style] || STYLES.standard;
     this.noiseTable = new Int8Array(65536);
     for (let i = 0; i < this.noiseTable.length; i++) {
       this.noiseTable[i] = Math.round((Math.random() * 2 - 1) * noise);
@@ -240,7 +249,7 @@ export class SimulatedBoard extends EventTarget {
       for (let f = 0; f < 8; f++) {
         const light = (f + r) % 2 === 1;
         const shade = 1 + 0.03 * Math.sin(f * 12.9898 + r * 78.233);
-        const [cr, cg, cb] = light ? [236, 215, 180] : [169, 119, 79];
+        const [cr, cg, cb] = light ? this.style.light : this.style.dark;
         ctx.fillStyle = `rgb(${cr * shade},${cg * shade},${cb * shade})`;
         this.quad(ctx, [[f, r], [f + 1, r], [f + 1, r + 1], [f, r + 1]]);
         ctx.fill();
@@ -262,8 +271,7 @@ export class SimulatedBoard extends EventTarget {
   drawPiece(ctx, x, y, p) {
     const white = p === p.toUpperCase();
     const type = p.toLowerCase();
-    const fill = white ? '#f3efe4' : '#232323';
-    const edge = white ? '#3b3b3b' : '#8c8c8c';
+    const [fill, edge] = white ? this.style.white : this.style.black;
     // Shadow, then base.
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
     this.disc(ctx, x + 0.06, y + 0.06, 0, 0.38);

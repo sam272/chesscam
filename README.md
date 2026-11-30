@@ -1,4 +1,4 @@
-# ChessCam
+# KnightVision
 
 Play on a real chessboard, against the computer or another person. A phone
 on a small tripod watches the board, works out each move, announces the
@@ -8,13 +8,14 @@ It is a web app (no app store, no server). It runs entirely in the phone's
 browser: camera, move detection, the Stockfish engine and speech all run on
 the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
 
-> Working name. Rename by changing `APP_NAME` in `src/config.js`, the
-> `<title>` in `index.html` and the names in `manifest.webmanifest`.
+(Previously called ChessCam; saved games and settings carry over.)
 
 ## Using it
 
-1. Open the site in **Safari** on iPhone (or Chrome on Android). Optional:
-   *Share → Add to Home Screen* for a full-screen app.
+1. Open the site in Safari or Chrome on your phone (iPhone or Android), or
+   in Chrome on a computer with a webcam. Optional: *Add to Home Screen*
+   (Share or ⋮ menu) for a full-screen app. If the screen dims during a
+   game, turn off Auto-Lock while you play.
 2. Put the phone on a tripod **beside** the board, high enough to see all
    64 squares. Higher and more overhead is better; it copes down to about
    30° above the table.
@@ -24,6 +25,10 @@ the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
    board by itself and works out which side White is on. If the grid
    doesn't line up, tap **Find board** again or drag the four markers onto
    the corners of the playing area; tap **Rotate** if White's side is wrong.
+   If the phone has more than one camera, pick one under **Camera**: the
+   ultra-wide lens helps when the tripod is close to the board, and a
+   single lens is better than "Auto", which can switch lenses by itself
+   mid-game. Each camera remembers its own setup.
 5. Play. Make a move on the board and take your hand away; the app reads
    it. Against the computer, it says its move out loud and shows an arrow;
    make that move on the board for it. Between two people it just watches,
@@ -68,14 +73,20 @@ changed*:
 3. **Wait for stillness.** Each frame, a grid of colours is sampled from
    inside every square. When a hand moves over the board the samples jump;
    once they've been still for about half a second, the board has
-   "settled".
+   "settled". The still frames are averaged to cut camera noise.
 4. **Measure change.** The settled board is compared with the last accepted
    position, square by square, with compensation for the camera's
-   auto-exposure and a little wobble.
+   auto-exposure and a little wobble. What counts as "changed" is judged
+   against this picture's own noise level, so a faint but real change (a
+   light piece leaving a light square) still counts on a clean picture.
 5. **Match a legal move.** Every legal move predicts exactly which squares
    should change (castling: four squares, en passant: three). The move
-   whose prediction best fits what changed wins, as long as it fits well
-   and clearly beats the alternatives. Otherwise the app asks. Between two
+   whose prediction best fits what changed wins, as long as it fits well,
+   clearly beats the alternatives, and nothing it can't explain changed a
+   lot. A change just behind a move's squares in the picture is excused,
+   since a tall piece can overlap the square behind it. If the app isn't
+   sure, it looks again twice (more frames, exposure settled) and only then
+   asks. Between two
    people it also considers pairs of moves, in case the second player moved
    before the board went still. Kings moved onto the centre squares are
    checked too, as a result signal; two kings next to each other can't
@@ -121,6 +132,12 @@ runs where the simulator renders full games from several camera angles,
 with noise, hands and exposure changes, and the real vision code has to
 read every move from the pixels.
 
+<http://localhost:8000/tests/bench.html> is a detection benchmark: call
+`runBench({ style: 'wood', azimuth: 45, elevation: 40, noise: 8, retries: 2 })`
+in the console to play scripted games and count moves read correctly,
+unsure and wrong. The `wood` style is a low-contrast wooden set (light
+pieces on light squares), the hardest case.
+
 The camera needs HTTPS, so to try it on a phone, push to `main` and use the
 GitHub Pages site.
 
@@ -149,7 +166,7 @@ Actions*. Free on public repositories.
 
 ## Licence
 
-ChessCam is licensed under the GNU General Public License v3.0 (see
+KnightVision is licensed under the GNU General Public License v3.0 (see
 `LICENSE`). Bundled libraries keep their own licences, with the licence
 files alongside them: `vendor/stockfish` is GPL-3.0 and `vendor/chessjs` is
 BSD-2-Clause.

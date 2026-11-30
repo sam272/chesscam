@@ -3,7 +3,20 @@
 import { STORAGE_PREFIX } from './config.js';
 
 // The test page sets its own prefix so test games don't show up in the app.
-const PREFIX = globalThis.__CHESSCAM_STORAGE_PREFIX || STORAGE_PREFIX;
+const PREFIX = globalThis.__KNIGHTVISION_STORAGE_PREFIX || STORAGE_PREFIX;
+
+// The app used to be called ChessCam: bring its saved games, settings and
+// calibration across the first time KnightVision runs.
+const OLD_PREFIX = 'chesscam.';
+try {
+  if (PREFIX === STORAGE_PREFIX && !Object.keys(localStorage).some((k) => k.startsWith(PREFIX))) {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith(OLD_PREFIX)) localStorage.setItem(PREFIX + k.slice(OLD_PREFIX.length), localStorage.getItem(k));
+    }
+  }
+} catch {
+  /* storage unavailable */
+}
 
 function read(key, fallback) {
   try {
@@ -31,6 +44,9 @@ export const DEFAULT_SETTINGS = {
   level: 3, // index into LEVELS
   announceOwnMoves: true,
   showDebug: false,
+  cameraId: null, // chosen camera/lens, remembered between visits
+  cameraLabel: '',
+  zoom: null,
 };
 
 export const settings = {

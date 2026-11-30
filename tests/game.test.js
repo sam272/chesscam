@@ -18,7 +18,7 @@ function fakes(replies) {
 const seen = (...squares) => {
   const change = {};
   for (const s of SQUARES) change[s] = squares.includes(s) ? 1 : 0;
-  return { change, maxZ: 100, changedCount: squares.length };
+  return { change, maxChange: squares.length ? 1 : 0, changedCount: squares.length };
 };
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -178,7 +178,7 @@ test('putting the kings back cancels the proposed result', async () => {
   game.start({ opponent: 'person', announceOwnMoves: false });
   await game.onBoardSettled(seen('e1', 'e4', 'e8', 'd5'));
   eq(game.phase, 'confirm');
-  const back = await game.onBoardSettled({ ...seen(), maxZ: 2 });
+  const back = await game.onBoardSettled({ ...seen(), maxChange: 0.1 });
   eq(back.status, 'none');
   eq(game.phase, 'human');
   eq(game.result, null);

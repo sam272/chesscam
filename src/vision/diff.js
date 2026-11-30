@@ -102,15 +102,17 @@ export function normalizeScores(scores) {
 }
 
 /**
- * Turn normalised scores into a 0..1 "this square changed" value. Thresholds
- * scale with the strongest change on the board, so a high-contrast set and a
- * low-contrast set both work.
+ * Turn normalised scores into a 0..1 "this square changed" value, relative to
+ * this frame's camera noise (see VISION in config.js).
+ * Returns { change, noise, lo, hi }.
  */
 export function changeProbabilities(z, max, cfg) {
-  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const hi = clamp(cfg.hiFraction * max, cfg.hiMin, cfg.hiMax);
-  const lo = Math.min(hi * 0.8, clamp(cfg.loFraction * max, cfg.loMin, cfg.loMax));
-  const c = new Float32Array(z.length);
-  for (let i = 0; i < z.length; i++) c[i] = Math.min(1, Math.max(0, (z[i] - lo) / (hi - lo)));
-  return c;
+  const sorted = Float32Array.from(z).sort();
+  const noise = Math.max(cfg.noiseFloor, sorted[Math.floor((sorted.length - 1) * 0.8)]);
+  const lo = Math.max(cfg.loMin, cfg.loNoiseFactor * noise);
+  const hi = Math.max(lo * cfg.hiOverLo, Math.min(cfg.hiMax, cfg.hiFraction * max));
+  const span = Math.log(hi / lo);
+  const change = new Float32Array(z.length);
+  for (let i = 0; i < z.length; i++) change[i] = z[i] <= lo ? 0 : Math.min(1, Math.log(z[i] / lo) / span);
+  return { change, noise, lo, hi };
 }

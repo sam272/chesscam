@@ -12,7 +12,7 @@ import { SimulatedBoard } from './sources/simulator.js';
 import { SquareSampler } from './vision/sampler.js';
 import { BoardTracker } from './vision/tracker.js';
 import { detectOrientation, boardFitScore } from './vision/orientation.js';
-import { cellMapForRotation, cellsToSquares, isConvexQuad, minSideLength, orderCorners } from './vision/geometry.js';
+import { cellMapForRotation, cellsToSquares, isConvexQuad, minSideLength, orderCorners, spillMap } from './vision/geometry.js';
 import { moveKey, placementFromFen } from './vision/matcher.js';
 import { BoardSearch } from './vision/boardFinder.js';
 import { Viewport } from './ui/viewport.js';
@@ -43,7 +43,8 @@ const app = {
   enterMode: false,
   selected: null,
   targets: [],
-  askTimer: null,
+  candidates: null, // the "which move was that?" choices on screen: { key, fen }
+  lastPanelTap: 0,
   handling: false,
   resyncOnSettle: false,
   lastImage: null,
@@ -173,7 +174,11 @@ async function useSource(kind) {
   if (app.source?.kind === kind) return;
   app.source?.stop();
   app.source = kind === 'simulator' ? new SimulatedBoard() : new CameraSource();
-  await app.source.start();
+  await app.source.start({ deviceId: app.settings.cameraId, label: app.settings.cameraLabel });
+  if (kind === 'camera') {
+    rememberCamera();
+    if (app.settings.zoom && app.source.zoomRange) await app.source.setZoom(app.settings.zoom);
+  }
   viewport.setSource(app.source);
   if (kind === 'simulator') {
     app.source.addEventListener('status', (e) => {
@@ -218,13 +223,8 @@ function enterCalibration() {
   viewport.setMode('calibrate');
   // Safari can leave a video paused if it started before being on screen.
   if (app.source.kind === 'camera') app.source.video.play().catch(() => {});
-  const kind = app.source.kind;
-  const saved = calStore.load(kind);
-  const w = app.source.width;
-  const h = app.source.height;
-  const corners = saved
-    ? saved.corners.map(([x, y]) => [x * w, y * h])
-    : [[0.2 * w, 0.15 * h], [0.8 * w, 0.15 * h], [0.85 * w, 0.85 * h], [0.15 * w, 0.85 * h]];
+  const { saved, corners } = savedCalibration();
+  refreshCameraControls();
   const midGame = !!app.resuming || app.recalibrating;
   if (app.recalibrating) {
     // keep current rotation
@@ -253,6 +253,82 @@ function enterCalibration() {
   startLoop();
 }
 
+/** Calibration is remembered per camera (and separately for the simulator). */
+const calibrationKey = () => app.source.calibrationKey || app.source.kind;
+
+/** Saved markers for the current camera, or a default box in the middle. */
+function savedCalibration() {
+  const saved = calStore.load(calibrationKey());
+  const w = app.source.width;
+  const h = app.source.height;
+  const corners = saved
+    ? saved.corners.map(([x, y]) => [x * w, y * h])
+    : [[0.2 * w, 0.15 * h], [0.8 * w, 0.15 * h], [0.85 * w, 0.85 * h], [0.15 * w, 0.85 * h]];
+  return { saved, corners };
+}
+
+function rememberCamera() {
+  app.settings.cameraId = app.source.deviceId;
+  app.settings.cameraLabel = app.source.label;
+  settingsStore.save(app.settings);
+}
+
+/** Camera / lens picker and zoom slider, when the phone offers a choice. */
+async function refreshCameraControls() {
+  const src = app.source;
+  if (src?.kind !== 'camera') {
+    $('camera-controls').hidden = true;
+    return;
+  }
+  const cams = await src.listCameras().catch(() => []);
+  const select = $('opt-camera');
+  select.textContent = '';
+  for (const c of cams) {
+    const option = document.createElement('option');
+    option.value = c.deviceId;
+    option.textContent = c.name;
+    option.selected = c.deviceId === src.deviceId;
+    select.appendChild(option);
+  }
+  const zoom = src.zoomRange;
+  $('camera-pick').hidden = cams.length < 2;
+  $('zoom-field').hidden = !zoom;
+  if (zoom) Object.assign($('opt-zoom'), { min: zoom.min, max: zoom.max, step: zoom.step, value: zoom.value });
+  $('camera-controls').hidden = cams.length < 2 && !zoom;
+}
+
+$('opt-camera').addEventListener('change', async (e) => {
+  setCalStatus('Switching camera…');
+  try {
+    await app.source.switchTo(e.target.value);
+  } catch (err) {
+    setCalStatus(`Couldn't switch to that camera: ${err?.message || err}`, 'warn');
+    refreshCameraControls();
+    return;
+  }
+  rememberCamera();
+  viewport.layout();
+  // A different lens sees the board differently: start from what's saved for
+  // it (if anything) and look for the board again.
+  const { saved, corners } = savedCalibration();
+  if (saved && !app.resuming && !app.recalibrating) app.rotation = saved.rotation;
+  applyCorners(corners);
+  startAutoFind({ delay: 700 });
+  refreshCameraControls();
+});
+
+let zoomTimer = null;
+$('opt-zoom').addEventListener('input', (e) => {
+  const value = Number(e.target.value);
+  app.source.setZoom(value);
+  clearTimeout(zoomTimer);
+  zoomTimer = setTimeout(() => {
+    app.settings.zoom = value;
+    settingsStore.save(app.settings);
+    startAutoFind({ delay: 400 });
+  }, 400);
+});
+
 function fenOf(pgn) {
   const c = new Chess();
   c.loadPgn(pgn);
@@ -264,7 +340,7 @@ function applyCorners(corners) {
   viewport.setCorners(ordered);
   viewport.rotation = app.rotation;
   app.sampler.setCorners(ordered, app.source.width, app.source.height);
-  app.tracker.prevMeans = null;
+  app.tracker.resetFrames();
   app.lastOrientAt = 0;
 }
 
@@ -390,8 +466,8 @@ async function finishCalibration() {
   if (!app.tracker.latest) return;
   const w = app.source.width;
   const h = app.source.height;
-  calStore.save(app.source.kind, { corners: corners.map(([x, y]) => [x / w, y / h]), rotation: app.rotation });
-  app.tracker.setReference(app.tracker.latest);
+  calStore.save(calibrationKey(), { corners: corners.map(([x, y]) => [x / w, y / h]), rotation: app.rotation });
+  app.tracker.setReference(app.tracker.stableFeatures());
 
   if (app.recalibrating) {
     app.recalibrating = false;
@@ -438,7 +514,7 @@ async function startNextGame() {
   if ($('dlg-pgn').open) $('dlg-pgn').close();
   for (let i = 0; i < 20 && !app.tracker.isQuiet; i++) await new Promise((r) => setTimeout(r, 150));
   if (!app.tracker.latest || !app.game || app.game.phase !== 'over') return;
-  app.tracker.setReference(app.tracker.latest);
+  app.tracker.setReference(app.tracker.stableFeatures());
   beginNewGame();
   gameBoard.setOrientation(app.game.playerColor);
   setEnterMode(false);
@@ -520,7 +596,8 @@ function renderGame() {
   $('result-banner').hidden = s.phase !== 'confirm';
   if (s.phase === 'confirm') $('result-text').textContent = `Kings in the centre: ${g.resultText(g.proposal.result)}`;
   $('execute-banner').hidden = s.phase !== 'execute';
-  if (s.phase !== 'human' && s.phase !== 'execute') hideCandidates();
+  // Choices belong to one position and phase; drop them once either moves on.
+  if ((s.phase !== 'human' && s.phase !== 'execute') || (app.candidates && app.candidates.fen !== s.fen)) hideCandidates();
   $('btn-undo').disabled = s.phase === 'over' || (!s.history.length && !s.pending);
   $('btn-resign').disabled = s.phase === 'over';
   $('btn-resign').textContent = g.vsComputer ? 'Resign' : 'End game';
@@ -533,10 +610,9 @@ app.tracker.addEventListener('frame', (e) => {
   if (e.detail.live) app.live = e.detail.live;
 });
 
-app.tracker.addEventListener('motion', () => {
-  clearTimeout(app.askTimer);
-  hideCandidates();
-});
+// Note: movement does NOT hide the "which move was that?" choices. Tapping the
+// phone shakes the camera, and hiding them then made the buttons vanish
+// from under the player's finger.
 
 app.tracker.addEventListener('settled', (e) => handleSettled(e.detail));
 
@@ -564,50 +640,83 @@ async function handleSettled(detail) {
   app.handling = true;
   try {
     const change = cellsToSquares(detail.change, app.rotation);
-    const res = await app.game.onBoardSettled({ change, maxZ: detail.max, changedCount: detail.changedCount });
+    const res = await app.game.onBoardSettled({
+      change,
+      maxChange: detail.maxChange,
+      changedCount: detail.changedCount,
+      spill: spillMap(viewport.corners, app.rotation),
+    });
     if (res.accepted) {
       app.tracker.setReference(detail.features);
       hideCandidates();
     } else if (res.status === 'none') {
-      // Nothing moved: quietly follow slow lighting changes.
-      if (detail.max < VISION.loMin) app.tracker.setReference(detail.features);
-    } else if (res.status === 'uncertain') {
-      clearTimeout(app.askTimer);
-      app.askTimer = setTimeout(() => showCandidates(res.candidates), MATCH.askAfterMs);
+      // Nothing moved (or the pieces were put back): quietly follow slow
+      // lighting changes, and any open question is moot.
+      if (detail.maxChange < 0.2) app.tracker.setReference(detail.features);
+      hideCandidates();
+    } else if (res.status === 'uncertain' || res.status === 'busy') {
+      // Look again a moment later (more frames averaged, exposure settled)
+      // before asking.
+      if (detail.attempt < MATCH.retries) app.tracker.retry(MATCH.retryFrames);
+      else if (res.status === 'uncertain') showCandidates(res.candidates);
     }
   } finally {
     app.handling = false;
   }
 }
 
+/**
+ * Offer the likely moves when the camera can't tell. The panel stays put once
+ * shown, until the player picks, a move is read, or the pieces go back; it
+ * isn't rebuilt while the player might be reaching for it.
+ */
 function showCandidates(candidates) {
   const g = app.game;
-  if (!g || !g.watching || !app.tracker.isQuiet) return;
+  if (!g || !g.watching) return;
   let list = candidates;
   if (g.phase === 'execute') list = list.filter((c) => c.signal || moveKey(c.options[0][0]) === moveKey(g.pending));
+  list = list.slice(0, 3);
   if (!list.length) return;
+  const fen = g.chess.fen();
+  const key = `${fen} ${list.map((c) => c.key).join('|')}`;
+  const shown = !$('candidates').hidden;
+  if (shown && app.candidates?.key === key) return;
+  if (shown && performance.now() - app.lastPanelTap < 1500) return;
+
   const box = $('candidate-buttons');
   box.textContent = '';
-  for (const c of list.slice(0, 3)) {
+  const choose = (action) => async () => {
+    // Only act on choices that still fit the current position.
+    if (!app.candidates || app.candidates.fen !== g.chess.fen() || !g.watching) {
+      hideCandidates();
+      setStatus('That choice is out of date. Check the board and try again.', 'warn');
+      return;
+    }
+    hideCandidates();
+    try {
+      await action();
+    } catch (err) {
+      console.error(err);
+      setStatus("Couldn't play that move. Use Enter move to put it in by hand.", 'warn');
+    }
+  };
+  for (const c of list) {
     const b = document.createElement('button');
     b.type = 'button';
     if (c.signal) {
       // Kings in the centre, but the camera wasn't sure.
       b.textContent = `End game: ${g.resultText(c.signal)}`;
-      b.addEventListener('click', () => {
-        hideCandidates();
-        g.proposeResult(c.signal);
-      });
-      box.appendChild(b);
-      continue;
+      b.addEventListener('click', choose(async () => g.proposeResult(c.signal)));
+    } else {
+      const moves = c.options[0];
+      b.textContent = moves.map((m) => (c.options.length > 1 ? `${m.from}→${m.to} (promotion)` : m.san)).join(', then ');
+      b.addEventListener(
+        'click',
+        choose(async () => {
+          if (await g.playCandidate(c)) requestResync();
+        }),
+      );
     }
-    const moves = c.options[0];
-    b.textContent = moves.map((m) => (c.options.length > 1 ? `${m.from}→${m.to} (promotion)` : m.san)).join(', then ');
-    b.addEventListener('click', async () => {
-      hideCandidates();
-      const ok = await g.playCandidate(c);
-      if (ok) requestResync();
-    });
     box.appendChild(b);
   }
   const none = document.createElement('button');
@@ -618,13 +727,19 @@ function showCandidates(candidates) {
     setStatus('Put the pieces back to match the screen and try again, or use Enter move.', 'warn');
   });
   box.appendChild(none);
+  app.candidates = { key, fen };
   $('candidates').hidden = false;
-  app.speaker.say("I'm not sure which move that was.");
+  if (!shown) app.speaker.say("I'm not sure which move that was.");
 }
 
 function hideCandidates() {
   $('candidates').hidden = true;
+  app.candidates = null;
 }
+
+// Remember when the player last touched the panel, so it isn't rebuilt under
+// their finger.
+$('candidates').addEventListener('pointerdown', () => (app.lastPanelTap = performance.now()));
 
 // Toolbar --------------------------------------------------------------------
 
@@ -872,4 +987,4 @@ refreshHome();
 show('home');
 
 // Handy for debugging from the browser console.
-window.chesscam = app;
+window.knightvision = app;

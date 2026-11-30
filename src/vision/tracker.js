@@ -3,8 +3,14 @@
 // how much every square changed compared to the reference (the last position
 // the game accepted).
 //
+// While the board is still, recent frames are averaged before judging, which
+// cuts camera noise. If the caller isn't sure what it saw, retry() asks for
+// another look a few frames later (more frames averaged, and the phone's
+// auto-exposure has had longer to settle after the hand left).
+//
 // Events (EventTarget):
-//   'settled'  detail: { scores, z, max, change, changedCount, features }
+//   'settled'  detail: { scores, z, max, change, maxChange, changedCount,
+//                        noise, features, attempt }
 //   'motion'   detail: { level }   (fires when movement starts)
 //   'frame'    detail: { motion, state, live }   (every processed frame)
 
@@ -20,9 +26,11 @@ export class BoardTracker extends EventTarget {
     this.referenceMeans = null;
     this.prevMeans = null;
     this.latest = null;
-    this.latestMeans = null;
+    this.recent = []; // frames since the board went still (newest last)
     this.quiet = 0;
     this.dirty = false;
+    this.evalAt = cfg.stableFrames; // quiet frames needed before the next look
+    this.attempt = 0; // looks since the last movement
     this.state = 'idle';
     this.computeLive = false;
   }
@@ -34,14 +42,44 @@ export class BoardTracker extends EventTarget {
     this.dirty = false;
   }
 
-  /** Use the most recent frame as the reference (after a move is accepted manually). */
-  resyncToLatest() {
-    if (this.latest) this.setReference(this.latest);
+  /**
+   * Forget recent frames: call whenever the sampling changes (markers moved,
+   * camera switched), so frames sampled two different ways aren't averaged.
+   */
+  resetFrames() {
+    this.prevMeans = null;
+    this.recent = [];
+    this.quiet = 0;
+    this.state = 'idle';
   }
 
-  /** Force a fresh evaluation the next time the board is quiet. */
+  /** Average of the frames since the board went still (or the latest frame). */
+  stableFeatures() {
+    if (!this.recent.length) return this.latest;
+    const n = this.recent.length;
+    const out = new Float32Array(this.recent[0].length);
+    for (const f of this.recent) for (let i = 0; i < out.length; i++) out[i] += f[i];
+    for (let i = 0; i < out.length; i++) out[i] /= n;
+    return out;
+  }
+
+  /** Use the current still board as the reference (after a move is accepted manually). */
+  resyncToLatest() {
+    const f = this.stableFeatures();
+    if (f) this.setReference(f);
+  }
+
+  /** Force a fresh look the next time the board is still. */
   requestEvaluation() {
     this.dirty = true;
+    this.evalAt = Math.max(this.cfg.stableFrames, this.quiet);
+  }
+
+  /** Look again `frames` frames from now (if nothing moves meanwhile). */
+  retry(frames = 4) {
+    this.dirty = true;
+    this.attempt++;
+    this.evalAt = this.quiet + frames;
   }
 
   get isQuiet() {
@@ -53,40 +91,48 @@ export class BoardTracker extends EventTarget {
     const motion = this.prevMeans ? motionScore(this.prevMeans, means) : 0;
     this.prevMeans = means;
     this.latest = Float32Array.from(features);
-    this.latestMeans = means;
 
     if (motion > this.cfg.motionThreshold) {
       if (this.quiet >= this.cfg.stableFrames || this.state !== 'moving') {
         this.dispatchEvent(new CustomEvent('motion', { detail: { level: motion } }));
       }
       this.quiet = 0;
+      this.recent = [];
       this.dirty = true;
+      this.attempt = 0;
+      this.evalAt = this.cfg.stableFrames;
       this.state = 'moving';
     } else {
       this.quiet++;
+      this.recent.push(this.latest);
+      if (this.recent.length > this.cfg.averageFrames) this.recent.shift();
       if (this.quiet >= this.cfg.stableFrames) this.state = 'stable';
     }
 
+    const due = this.reference && this.dirty && this.quiet >= this.evalAt;
     let live = null;
-    if (this.reference && (this.computeLive || (this.dirty && this.quiet >= this.cfg.stableFrames))) {
-      live = this.evaluate(features, means);
-    }
+    if (due) live = this.evaluate(this.stableFeatures());
+    else if (this.reference && this.computeLive) live = this.evaluate(features, means);
 
-    if (this.reference && this.dirty && this.quiet >= this.cfg.stableFrames) {
+    if (due) {
       this.dirty = false;
-      this.dispatchEvent(new CustomEvent('settled', { detail: live }));
+      this.dispatchEvent(new CustomEvent('settled', { detail: { ...live, attempt: this.attempt } }));
     }
 
     this.dispatchEvent(new CustomEvent('frame', { detail: { motion, state: this.state, live } }));
   }
 
   /** Compare features with the reference. */
-  evaluate(features, means) {
+  evaluate(features, means = cellMeans(features, this.perCell)) {
     const scores = changeScores(this.reference, features, this.cfg.samplesPerSide, this.referenceMeans, means);
     const { z, max } = normalizeScores(scores);
-    const change = changeProbabilities(z, max, this.cfg);
+    const { change, noise } = changeProbabilities(z, max, this.cfg);
     let changedCount = 0;
-    for (let i = 0; i < 64; i++) if (change[i] >= 0.5) changedCount++;
-    return { scores, z, max, change, changedCount, features: Float32Array.from(features) };
+    let maxChange = 0;
+    for (let i = 0; i < 64; i++) {
+      if (change[i] >= 0.5) changedCount++;
+      if (change[i] > maxChange) maxChange = change[i];
+    }
+    return { scores, z, max, change, maxChange, changedCount, noise, features: Float32Array.from(features) };
   }
 }

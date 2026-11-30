@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>ChessCam</title>
+  <title>KnightVision</title>
   <meta name="description" content="Play on a real chessboard against the computer. Your phone's camera watches the board, reads your moves and announces its own.">
   <meta name="theme-color" content="#1f2a24">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="ChessCam">
+  <meta name="apple-mobile-web-app-title" content="KnightVision">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -18,7 +18,7 @@
 <body>
   <header class="topbar">
     <button id="btn-home" class="icon-btn" type="button" aria-label="Back to start" hidden>‹</button>
-    <h1>ChessCam</h1>
+    <h1>KnightVision</h1>
     <span id="engine-status" class="pill" title="Chess engine status">Engine loading…</span>
   </header>
 
@@ -67,7 +67,8 @@
           <li>Even, bright light works best. Avoid strong shadows falling across the board.</li>
           <li>Set the pieces up in the starting position. The app finds the board by itself; if the grid doesn't line up, drag the four corner markers onto the corners of the playing area.</li>
           <li>Keep the phone and board still during the game. If either gets bumped, tap <em>Recalibrate</em>.</li>
-          <li>On iPhone, use Safari and choose <em>Share → Add to Home Screen</em> for a full-screen app.</li>
+          <li>Safari and Chrome both work, on iPhone or Android. For a full-screen app, choose <em>Add to Home Screen</em> from the browser's Share or ⋮ menu.</li>
+          <li>If the screen dims or locks during a game, turn off Auto-Lock while you play.</li>
         </ol>
       </details>
 
@@ -84,6 +85,10 @@
       <div class="card">
         <p id="cal-instructions">Set up the pieces in the starting position.</p>
         <p id="cal-status" class="status-line" aria-live="polite"></p>
+        <div id="camera-controls" class="camera-controls" hidden>
+          <label id="camera-pick" class="field-inline">Camera <select id="opt-camera"></select></label>
+          <label id="zoom-field" class="field-inline" hidden>Zoom <input id="opt-zoom" type="range"></label>
+        </div>
         <div id="cal-board" class="cal-board" hidden></div>
         <div class="actions">
           <button id="btn-cal-rotate" type="button">Rotate board ↻</button>

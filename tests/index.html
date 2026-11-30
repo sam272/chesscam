@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ChessCam tests</title>
+  <title>KnightVision tests</title>
   <style>
     body { font: 14px/1.5 system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
     li.pass { color: #17682f; }
@@ -12,11 +12,11 @@
   </style>
 </head>
 <body>
-  <h1>ChessCam tests</h1>
+  <h1>KnightVision tests</h1>
   <p id="summary">Running…</p>
   <ol id="results"></ol>
   <script>
-    window.__CHESSCAM_STORAGE_PREFIX = 'chesscam-test.';
+    window.__KNIGHTVISION_STORAGE_PREFIX = 'knightvision-test.';
   </script>
   <script type="module">
     import { run } from './harness.js';
@@ -24,6 +24,7 @@
     import './pipeline.test.js';
     import './game.test.js';
     import './boardFinder.test.js';
+    import './camera.test.js';
     const s = await run(document.getElementById('results'));
     document.getElementById('summary').textContent = `${s.passed} passed, ${s.failed} failed`;
   </script>

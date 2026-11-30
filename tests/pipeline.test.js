@@ -8,7 +8,7 @@ import { SimulatedBoard } from '../src/sources/simulator.js';
 import { SquareSampler } from '../src/vision/sampler.js';
 import { BoardTracker } from '../src/vision/tracker.js';
 import { detectOrientation } from '../src/vision/orientation.js';
-import { cellsToSquares } from '../src/vision/geometry.js';
+import { cellsToSquares, spillMap } from '../src/vision/geometry.js';
 import { buildCandidates, rankCandidates, decide } from '../src/vision/matcher.js';
 import { VISION, MATCH } from '../src/config.js';
 
@@ -42,10 +42,12 @@ function physicalMove(env, steps) {
   return settled;
 }
 
-function recognise(chess, settled, rotation, expectedKey) {
+function recognise(env, chess, settled, rotation, expectedKey) {
   const change = cellsToSquares(settled.change, rotation);
-  const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true })), change, MATCH);
-  return decide({ ranked, maxZ: settled.max, changedCount: settled.changedCount }, MATCH, VISION, expectedKey);
+  // Like the app: overlap from tall pieces is allowed for (spill map).
+  const spill = spillMap(env.sim.trueCorners(), rotation);
+  const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true })), change, MATCH, spill);
+  return decide({ ranked, maxChange: settled.maxChange, changedCount: settled.changedCount }, MATCH, VISION, expectedKey);
 }
 
 test('simulator ground truth: rotation follows the camera position', () => {
@@ -90,7 +92,7 @@ for (const [az, el] of [[75, 58], [20, 50], [110, 65], [200, 55]]) {
     for (const [steps, key] of GAME) {
       const settled = physicalMove(env, steps);
       assert(settled, `${key}: board never settled`);
-      const d = recognise(chess, settled, rotation);
+      const d = recognise(env, chess, settled, rotation);
       const top = d.candidates.map((c) => `${c.key}:${c.cost.toFixed(2)}`).join(' ');
       eq(`${d.status} ${d.best?.key}`, `confident ${key}`, `${key} [${top}] max=${settled.max.toFixed(0)}`);
       chess.move({ from: key.slice(0, 2), to: key.slice(2, 4) });
@@ -108,10 +110,10 @@ test('half-done castling is not accepted; finishing it is', () => {
   env.tracker.setReference(env.tracker.latest);
   const rot = env.sim.trueRotation();
   const half = physicalMove(env, [['e1', 'g1']]);
-  const d1 = recognise(chess, half, rot);
+  const d1 = recognise(env, chess, half, rot);
   assert(d1.status !== 'confident', `king-only accepted as ${d1.best?.key}`);
   const full = physicalMove(env, [['h1', 'f1']]);
-  const d2 = recognise(chess, full, rot);
+  const d2 = recognise(env, chess, full, rot);
   const top = d2.candidates.map((c) => `${c.key}:${c.cost.toFixed(2)}`).join(' ');
   eq(`${d2.status} ${d2.best?.key}`, 'confident e1g1', top);
 });
@@ -128,7 +130,7 @@ test('a hand passing over without moving anything changes nothing', () => {
   env.sim.hand = null;
   for (let i = 0; i < VISION.stableFrames + 12; i++) frame(env);
   assert(settled, 'should settle');
-  const d = recognise(new Chess(), settled, env.sim.trueRotation());
+  const d = recognise(env, new Chess(), settled, env.sim.trueRotation());
   eq(d.status, 'none', `max=${settled.max.toFixed(1)}`);
 });
 
@@ -142,8 +144,8 @@ test('two players: back-to-back moves are recognised from pixels', () => {
   const settled = physicalMove(env, [['e2', 'e4'], ['e7', 'e5']]);
   const change = cellsToSquares(settled.change, rot);
   const followUps = (m) => new Chess(m.after).moves({ verbose: true });
-  const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true }), followUps), change, MATCH);
-  const d = decide({ ranked, maxZ: settled.max, changedCount: settled.changedCount }, MATCH, VISION);
+  const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true }), followUps), change, MATCH, spillMap(env.sim.trueCorners(), rot));
+  const d = decide({ ranked, maxChange: settled.maxChange, changedCount: settled.changedCount }, MATCH, VISION);
   eq(`${d.status} ${d.best?.key}`, 'confident e2e4 e7e5');
 });
 
@@ -159,8 +161,8 @@ test('kings in the centre are recognised from pixels', () => {
   const chess = new Chess();
   const settled = physicalMove(env, [['e1', 'e4'], ['e8', 'd5']]);
   const cands = [...buildCandidates(chess.fen(), chess.moves({ verbose: true })), ...kingSignalCandidates(chess.fen())];
-  const ranked = rankCandidates(cands, cellsToSquares(settled.change, rot), MATCH);
-  const d = decide({ ranked, maxZ: settled.max, changedCount: settled.changedCount }, MATCH, VISION);
+  const ranked = rankCandidates(cands, cellsToSquares(settled.change, rot), MATCH, spillMap(env.sim.trueCorners(), rot));
+  const d = decide({ ranked, maxChange: settled.maxChange, changedCount: settled.changedCount }, MATCH, VISION);
   eq(`${d.status} ${d.best?.signal}`, 'confident 1-0');
 });
 
@@ -190,4 +192,14 @@ test('after a game, the board being set up again is recognised as a new game', (
   const resetStart = score(new Chess().fen());
   const resetFinal = score(chess.fen());
   assert(resetStart > 1.5 && resetStart > resetFinal + 1, `reset board not recognised (${resetStart.toFixed(1)} vs ${resetFinal.toFixed(1)})`);
+});
+
+import { runBench } from './bench.js';
+
+// The wooden-set benchmark (light pieces on light squares are faint), as a
+// regression guard for detection tuning. Before tuning: 43/58 with 2 wrong.
+test('wooden set: whole games read with at most 4 unsure moves and none wrong', async () => {
+  const r = await runBench({ style: 'wood', azimuth: 75, elevation: 58, noise: 8, retries: 2 });
+  assert(r.wrong === 0, `wrong moves accepted: ${r.misses.join('; ')}`);
+  assert(r.correct >= 54, `${r.correct}/58 correct: ${r.misses.join('; ')}`);
 });

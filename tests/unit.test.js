@@ -66,7 +66,7 @@ function changes(map) {
 function decideFor(chess, change, expectedKey) {
   const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true })), change, MATCH);
   const n = Object.values(change).filter((v) => v >= 0.5).length;
-  return decide({ ranked, maxZ: 100, changedCount: n }, MATCH, VISION, expectedKey);
+  return decide({ ranked, maxChange: 1, changedCount: n }, MATCH, VISION, expectedKey);
 }
 
 test('placementFromFen reads the start position', () => {
@@ -133,7 +133,7 @@ test('expected computer move is accepted with weaker evidence', () => {
 test('nothing changed -> none', () => {
   const c = new Chess();
   const ranked = rankCandidates(buildCandidates(c.fen(), c.moves({ verbose: true })), changes({}), MATCH);
-  eq(decide({ ranked, maxZ: 3, changedCount: 0 }, MATCH, VISION).status, 'none');
+  eq(decide({ ranked, maxChange: 0.1, changedCount: 0 }, MATCH, VISION).status, 'none');
 });
 
 // -------------------------------------------------------------------- speech
@@ -161,7 +161,7 @@ function decideWithSignals(fen, change) {
   const cands = [...buildCandidates(fen, chess.moves({ verbose: true })), ...kingSignalCandidates(fen)];
   const ranked = rankCandidates(cands, change, MATCH);
   const n = Object.values(change).filter((v) => v >= 0.5).length;
-  return decide({ ranked, maxZ: 100, changedCount: n }, MATCH, VISION);
+  return decide({ ranked, maxChange: 1, changedCount: n }, MATCH, VISION);
 }
 
 const START = new Chess().fen();

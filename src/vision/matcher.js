@@ -6,9 +6,13 @@
 // before and after the move. Each candidate gets a cost:
 //
 //   cost = sum over expected squares of (1 - changed)
-//        + outsideWeight * sum over other squares of changed
+//        + spillWeight * changes just behind those squares in the picture
+//          (a tall piece can overlap the square behind it)
+//        + outsideWeight * changes anywhere else
 //
-// The cheapest candidate wins if it is cheap enough and clearly ahead.
+// The cheapest candidate wins if it is cheap enough, clearly ahead, every
+// square it touches visibly changed, and nothing it can't explain changed a
+// lot.
 //
 // Besides legal moves there are "result signals", the convention used with
 // DGT electronic boards: both kings placed on the four centre squares ends
@@ -108,25 +112,39 @@ export function buildCandidates(beforeFen, legal, followUps) {
 /**
  * Score every candidate against per-square change values.
  *   change: { [square]: 0..1 }
- * Returns candidates sorted cheapest first, each with `cost`.
+ *   spill:  optional, spill[squareIndex] = squares just behind it in the
+ *           picture (see geometry.spillMap); without it every unexplained
+ *           change counts in full.
+ * Returns candidates sorted cheapest first, each with `cost`, `minC` (the
+ * weakest change among its squares) and `maxOther` (the strongest change it
+ * can't explain).
  */
-export function rankCandidates(candidates, change, cfg) {
+export function rankCandidates(candidates, change, cfg, spill = null) {
   const c = new Float32Array(64);
   let total = 0;
   for (let i = 0; i < 64; i++) {
     c[i] = change[SQUARES[i]] || 0;
     total += c[i];
   }
-  const w = cfg.outsideWeight;
+  const strongest = [...Array(64).keys()].filter((i) => c[i] > 0.05).sort((a, b) => c[b] - c[a]);
   const ranked = candidates.map((g) => {
     let inside = 0;
     let minC = 1;
+    const own = new Set(g.squares);
     for (const s of g.squares) {
       inside += c[s];
       if (c[s] < minC) minC = c[s];
     }
-    const cost = g.squares.length - inside + w * (total - inside);
-    return { ...g, cost, minC };
+    let spillSum = 0;
+    const behind = new Set();
+    if (spill) {
+      for (const s of g.squares) for (const b of spill[s]) if (!own.has(b)) behind.add(b);
+      for (const b of behind) spillSum += c[b];
+    }
+    const otherSum = total - inside - spillSum;
+    const cost = g.squares.length - inside + cfg.spillWeight * spillSum + cfg.outsideWeight * otherSum;
+    const other = strongest.find((i) => !own.has(i) && !behind.has(i));
+    return { ...g, cost, minC, maxOther: other === undefined ? 0 : c[other] };
   });
   ranked.sort((a, b) => a.cost - b.cost || a.plies - b.plies);
   return ranked;
@@ -141,8 +159,8 @@ export function rankCandidates(candidates, change, cfg) {
  *   'confident'  best is the move
  *   'uncertain'  can't tell; candidates holds the most likely options
  */
-export function decide({ ranked, maxZ, changedCount }, cfg, visionCfg, expectedKey) {
-  if (maxZ < visionCfg.hiMin) return { status: 'none', best: null, candidates: [] };
+export function decide({ ranked, maxChange, changedCount }, cfg, visionCfg, expectedKey) {
+  if (maxChange < 0.5) return { status: 'none', best: null, candidates: [] };
   if (changedCount > visionCfg.maxChangedSquares) return { status: 'busy', best: null, candidates: [] };
   const top = ranked.slice(0, 4);
   if (!ranked.length) return { status: 'uncertain', best: null, candidates: [] };
@@ -154,7 +172,8 @@ export function decide({ ranked, maxZ, changedCount }, cfg, visionCfg, expectedK
       exp &&
       exp.cost <= cfg.maxCostExpected &&
       exp.cost <= best.cost + cfg.expectedSlack &&
-      exp.minC >= cfg.minSquareChangeExpected
+      exp.minC >= cfg.minSquareChangeExpected &&
+      exp.maxOther <= cfg.maxUnexplained + 0.1
     ) {
       return { status: 'confident', best: exp, candidates: top };
     }
@@ -170,8 +189,16 @@ export function decide({ ranked, maxZ, changedCount }, cfg, visionCfg, expectedK
     .slice(1)
     .find((g) => !(best.minC >= cfg.minSquareChange && covers(best, g)));
   const margin = rival ? rival.cost - best.cost : Infinity;
-  // Every square the move touches must visibly change, not just most of them.
-  if (best.cost <= cfg.maxCost && margin >= cfg.minMargin && best.minC >= cfg.minSquareChange) {
+  // Every square the move touches must visibly change, not just most of them,
+  // and nothing else may have clearly changed. A faint change on one square is
+  // enough when no other move comes anywhere close.
+  const minChange = margin >= cfg.clearMargin ? cfg.minSquareChangeClear : cfg.minSquareChange;
+  if (
+    best.cost <= cfg.maxCost &&
+    margin >= cfg.minMargin &&
+    best.minC >= minChange &&
+    best.maxOther <= cfg.maxUnexplained
+  ) {
     return { status: 'confident', best, candidates: top };
   }
   return { status: 'uncertain', best, candidates: top };

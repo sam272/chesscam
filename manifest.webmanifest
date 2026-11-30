@@ -1,6 +1,6 @@
 {
-  "name": "ChessCam",
-  "short_name": "ChessCam",
+  "name": "KnightVision",
+  "short_name": "KnightVision",
   "description": "Play on a real chessboard against the computer. Your phone's camera reads the moves.",
   "start_url": "./",
   "scope": "./",
