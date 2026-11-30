@@ -1,0 +1,133 @@
+// End-to-end vision tests: the simulator draws the board in perspective with
+// noise, a hand and exposure drift; the real sampler/tracker/matcher have to
+// recognise each move from pixels alone.
+
+import { test, assert, eq } from './harness.js';
+import { Chess } from '../vendor/chessjs/chess.js';
+import { SimulatedBoard } from '../src/sources/simulator.js';
+import { SquareSampler } from '../src/vision/sampler.js';
+import { BoardTracker } from '../src/vision/tracker.js';
+import { detectOrientation } from '../src/vision/orientation.js';
+import { cellsToSquares } from '../src/vision/geometry.js';
+import { buildCandidates, rankCandidates, decide } from '../src/vision/matcher.js';
+import { VISION, MATCH } from '../src/config.js';
+
+function setup(azimuth, elevation = 58) {
+  const sim = new SimulatedBoard({ azimuth, elevation, interactive: false });
+  const sampler = new SquareSampler({ samplesPerSide: VISION.samplesPerSide, inset: VISION.sampleInset });
+  sampler.setCorners(sim.trueCorners(), sim.width, sim.height);
+  const tracker = new BoardTracker(VISION);
+  return { sim, sampler, tracker };
+}
+
+const frame = (env) => env.tracker.push(env.sampler.sample(env.sim.grab()));
+
+/** Physically make a move in the simulator (hand in, piece moves, hand out) and wait for the board to settle. */
+function physicalMove(env, steps) {
+  let settled = null;
+  const on = (e) => (settled = e.detail);
+  env.tracker.addEventListener('settled', on);
+  for (const [from, to] of steps) {
+    env.sim.hand = from ? [from.charCodeAt(0) - 96.5, Number(from[1]) - 0.5] : [-1, 4];
+    frame(env);
+    frame(env);
+    env.sim.place(from, to);
+    env.sim.hand = to ? [to.charCodeAt(0) - 96.5, Number(to[1]) - 0.5] : [-1, 4];
+    frame(env);
+    frame(env);
+  }
+  env.sim.hand = null;
+  for (let i = 0; i < VISION.stableFrames + 12 && !settled; i++) frame(env);
+  env.tracker.removeEventListener('settled', on);
+  return settled;
+}
+
+function recognise(chess, settled, rotation, expectedKey) {
+  const change = cellsToSquares(settled.change, rotation);
+  const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true })), change, MATCH);
+  return decide({ ranked, maxZ: settled.max, changedCount: settled.changedCount }, MATCH, VISION, expectedKey);
+}
+
+test('simulator ground truth: rotation follows the camera position', () => {
+  eq([0, 75, 180, 262].map((az) => setup(az).sim.trueRotation()), [0, 1, 2, 3]);
+});
+
+for (const az of [0, 75, 180, 262, 35, 130, 310]) {
+  test(`orientation is detected from the starting position (camera at ${az}°)`, () => {
+    const env = setup(az);
+    const f = env.sampler.sample(env.sim.grab());
+    const o = detectOrientation(f, env.sampler.perCell);
+    eq(o.rotation, env.sim.trueRotation(), `rotation`);
+    assert(o.looksLikeStart, 'should look like a starting position');
+  });
+}
+
+const GAME = [
+  // [moves on the board as [from, to] steps, expected key]
+  [[['e2', 'e4']], 'e2e4'],
+  [[['a7', 'a6']], 'a7a6'],
+  [[['e4', 'e5']], 'e4e5'],
+  [[['d7', 'd5']], 'd7d5'],
+  [[['e5', 'd6'], ['d5', null]], 'e5d6'], // en passant: pawn across, then remove the captured pawn
+  [[['g8', 'f6']], 'g8f6'],
+  [[['g1', 'f3']], 'g1f3'],
+  [[['c7', 'd6']], 'c7d6'], // capture
+  [[['f1', 'c4']], 'f1c4'],
+  [[['b8', 'c6']], 'b8c6'],
+  [[['e1', 'g1'], ['h1', 'f1']], 'e1g1'], // castling
+  [[['f6', 'e4']], 'f6e4'],
+];
+
+for (const [az, el] of [[75, 58], [20, 50], [110, 65], [200, 55]]) {
+  test(`a game's moves are recognised from pixels (camera ${az}°, ${el}° up)`, () => {
+    const env = setup(az, el);
+    const start = env.sampler.sample(env.sim.grab());
+    const { rotation } = detectOrientation(start, env.sampler.perCell);
+    eq(rotation, env.sim.trueRotation(), 'rotation');
+    for (let i = 0; i < VISION.stableFrames + 1; i++) frame(env);
+    env.tracker.setReference(env.tracker.latest);
+    const chess = new Chess();
+    for (const [steps, key] of GAME) {
+      const settled = physicalMove(env, steps);
+      assert(settled, `${key}: board never settled`);
+      const d = recognise(chess, settled, rotation);
+      const top = d.candidates.map((c) => `${c.key}:${c.cost.toFixed(2)}`).join(' ');
+      eq(`${d.status} ${d.best?.key}`, `confident ${key}`, `${key} [${top}] max=${settled.max.toFixed(0)}`);
+      chess.move({ from: key.slice(0, 2), to: key.slice(2, 4) });
+      env.tracker.setReference(settled.features);
+    }
+  });
+}
+
+test('half-done castling is not accepted; finishing it is', () => {
+  const env = setup(75);
+  for (let i = 0; i < VISION.stableFrames + 1; i++) frame(env);
+  const chess = new Chess('r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1');
+  env.sim.setPosition(chess.fen());
+  for (let i = 0; i < VISION.stableFrames + 1; i++) frame(env);
+  env.tracker.setReference(env.tracker.latest);
+  const rot = env.sim.trueRotation();
+  const half = physicalMove(env, [['e1', 'g1']]);
+  const d1 = recognise(chess, half, rot);
+  assert(d1.status !== 'confident', `king-only accepted as ${d1.best?.key}`);
+  const full = physicalMove(env, [['h1', 'f1']]);
+  const d2 = recognise(chess, full, rot);
+  const top = d2.candidates.map((c) => `${c.key}:${c.cost.toFixed(2)}`).join(' ');
+  eq(`${d2.status} ${d2.best?.key}`, 'confident e1g1', top);
+});
+
+test('a hand passing over without moving anything changes nothing', () => {
+  const env = setup(75);
+  for (let i = 0; i < VISION.stableFrames + 1; i++) frame(env);
+  env.tracker.setReference(env.tracker.latest);
+  let settled = null;
+  env.tracker.addEventListener('settled', (e) => (settled = e.detail));
+  env.sim.hand = [4, 4];
+  frame(env);
+  frame(env);
+  env.sim.hand = null;
+  for (let i = 0; i < VISION.stableFrames + 12; i++) frame(env);
+  assert(settled, 'should settle');
+  const d = recognise(new Chess(), settled, env.sim.trueRotation());
+  eq(d.status, 'none', `max=${settled.max.toFixed(1)}`);
+});

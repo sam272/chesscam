@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ChessCam</title>
+  <meta name="description" content="Play on a real chessboard against the computer. Your phone's camera watches the board, reads your moves and announces its own.">
+  <meta name="theme-color" content="#1f2a24">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ChessCam">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <button id="btn-home" class="icon-btn" type="button" aria-label="Back to start" hidden>‹</button>
+    <h1>ChessCam</h1>
+    <span id="engine-status" class="pill" title="Chess engine status">Engine loading…</span>
+  </header>
+
+  <main>
+    <!-- ============================================================ HOME -->
+    <section id="screen-home" class="screen">
+      <div class="card">
+        <h2>New game</h2>
+        <div class="field">
+          <span class="field-label" id="lbl-color">You play</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="lbl-color">
+            <button type="button" role="radio" data-color="w">White</button>
+            <button type="button" role="radio" data-color="b">Black</button>
+            <button type="button" role="radio" data-color="random">Random</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="opt-level">Computer strength <output id="level-out"></output></label>
+          <input id="opt-level" type="range" min="1" max="10" step="1">
+        </div>
+        <label class="check"><input id="opt-announce-own" type="checkbox"> Read my moves back to me</label>
+        <div class="actions">
+          <button id="btn-start-camera" class="primary" type="button">Set up the camera</button>
+          <button id="btn-resume" type="button" hidden>Resume game</button>
+        </div>
+        <button id="btn-start-sim" class="link" type="button">No board handy? Try the simulator</button>
+        <p id="home-error" class="error" role="alert" hidden></p>
+      </div>
+
+      <details class="card tips">
+        <summary>Setting up the phone</summary>
+        <ol>
+          <li>Put the phone on a tripod <strong>beside</strong> the board, high enough to see all 64 squares. The higher and more overhead, the better.</li>
+          <li>Even, bright light works best. Avoid strong shadows falling across the board.</li>
+          <li>Set the pieces up in the starting position, then drag the four corner markers onto the corners of the playing area.</li>
+          <li>Keep the phone and board still during the game. If either gets bumped, tap <em>Recalibrate</em>.</li>
+          <li>On iPhone, use Safari and choose <em>Share → Add to Home Screen</em> for a full-screen app.</li>
+        </ol>
+      </details>
+
+      <div class="card">
+        <h2>Saved games</h2>
+        <ul id="games-list" class="games-list"></ul>
+        <p id="games-empty" class="muted">Finished games are saved here as PGN.</p>
+      </div>
+    </section>
+
+    <!-- ======================================================= CALIBRATE -->
+    <section id="screen-calibrate" class="screen" hidden>
+      <div id="cal-view-slot" class="view-slot"></div>
+      <div class="card">
+        <p id="cal-instructions">Set up the pieces in the starting position. Drag the four markers onto the corners of the 8×8 squares (not the border).</p>
+        <p id="cal-status" class="status-line" aria-live="polite"></p>
+        <div id="cal-board" class="cal-board" hidden></div>
+        <div class="actions">
+          <button id="btn-cal-rotate" type="button">Rotate board ↻</button>
+          <button id="btn-cal-snap" type="button" hidden>Snap corners (simulator)</button>
+          <button id="btn-cal-done" class="primary" type="button">Start</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ GAME -->
+    <section id="screen-game" class="screen" hidden>
+      <div class="game-layout">
+        <div class="game-view">
+          <div id="game-view-slot" class="view-slot"></div>
+          <p id="sim-status" class="muted small" hidden></p>
+        </div>
+        <div class="game-side">
+          <div id="status" class="status" aria-live="polite">Your move</div>
+          <div id="sync-banner" class="banner" hidden>
+            <span>Set the pieces to match the board below.</span>
+            <button id="btn-sync-done" class="primary" type="button">Board matches</button>
+          </div>
+          <div id="execute-banner" class="banner" hidden>
+            <span>Waiting for you to make the computer’s move…</span>
+            <button id="btn-execute-done" type="button">I’ve made it</button>
+          </div>
+          <div id="candidates" class="banner" hidden>
+            <span>Which move was that?</span>
+            <div id="candidate-buttons" class="candidate-buttons"></div>
+          </div>
+          <div id="game-board"></div>
+          <ol id="move-list" class="move-list"></ol>
+        </div>
+      </div>
+      <nav class="toolbar" aria-label="Game controls">
+        <button id="btn-repeat" type="button">Repeat</button>
+        <button id="btn-enter" type="button" aria-pressed="false">Enter move</button>
+        <button id="btn-undo" type="button">Undo</button>
+        <button id="btn-recal" type="button">Recalibrate</button>
+        <button id="btn-debug" type="button" aria-pressed="false">Debug view</button>
+        <button id="btn-resign" type="button">Resign</button>
+      </nav>
+    </section>
+  </main>
+
+  <!-- ========================================================= DIALOGS -->
+  <dialog id="dlg-promo" class="dialog">
+    <h2>Promote to</h2>
+    <div class="promo-buttons">
+      <button type="button" data-piece="q">Queen</button>
+      <button type="button" data-piece="r">Rook</button>
+      <button type="button" data-piece="b">Bishop</button>
+      <button type="button" data-piece="n">Knight</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-pgn" class="dialog">
+    <h2 id="pgn-title">Game over</h2>
+    <p id="pgn-reason"></p>
+    <textarea id="pgn-text" rows="10" readonly aria-label="Game record (PGN)"></textarea>
+    <div class="actions">
+      <button id="btn-pgn-copy" type="button">Copy</button>
+      <button id="btn-pgn-share" type="button" hidden>Share</button>
+      <button id="btn-pgn-download" type="button">Download .pgn</button>
+      <button id="btn-pgn-delete" type="button" class="danger" hidden>Delete</button>
+    </div>
+    <div class="actions">
+      <button id="btn-pgn-close" class="primary" type="button">Close</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

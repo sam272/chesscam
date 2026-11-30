@@ -1,0 +1,144 @@
+// Turns "which squares changed" into "which legal move was played".
+//
+// For every legal move we know exactly which squares should look different
+// afterwards (from, to, plus the rook for castling and the captured pawn for
+// en passant): they are the squares whose occupant differs between the FEN
+// before and after the move. Each candidate gets a cost:
+//
+//   cost = sum over expected squares of (1 - changed)
+//        + outsideWeight * sum over other squares of changed
+//
+// The cheapest candidate wins if it is cheap enough and clearly ahead.
+
+import { SQUARES } from './geometry.js';
+
+/** Piece placement of a FEN as an array of 64 codes ('' = empty), a1 = 0. */
+export function placementFromFen(fen) {
+  const out = new Array(64).fill('');
+  const rows = fen.split(' ')[0].split('/');
+  for (let r = 0; r < 8; r++) {
+    const rank = 7 - r;
+    let file = 0;
+    for (const ch of rows[r]) {
+      if (ch >= '1' && ch <= '8') file += Number(ch);
+      else {
+        out[rank * 8 + file] = ch;
+        file++;
+      }
+    }
+  }
+  return out;
+}
+
+/** Squares (as indexes) whose occupant differs between two placements. */
+export function changedSquares(before, after) {
+  const out = [];
+  for (let i = 0; i < 64; i++) if (before[i] !== after[i]) out.push(i);
+  return out;
+}
+
+/**
+ * Build candidate groups. Promotions to different pieces change the same
+ * squares, so they are grouped together and the player picks the piece.
+ *   legal: chess.js verbose moves (each has from, to, after, promotion, san)
+ *   followUps: optional (move) => array of replies, to also consider two-move
+ *              sequences (used when the human makes the computer's move and
+ *              then their own before the camera caught up).
+ */
+export function buildCandidates(beforeFen, legal, followUps) {
+  const before = placementFromFen(beforeFen);
+  const groups = new Map();
+  const add = (moves, afterFen) => {
+    const squares = changedSquares(before, placementFromFen(afterFen));
+    const first = moves[0];
+    const key = moves.map((m) => m.from + m.to).join(' ');
+    let g = groups.get(key);
+    if (!g) {
+      g = { key, squares, options: [], plies: moves.length, from: first.from, to: first.to };
+      groups.set(key, g);
+    }
+    g.options.push(moves);
+  };
+  for (const m of legal) {
+    add([m], m.after);
+    if (followUps) for (const reply of followUps(m)) add([m, reply], reply.after);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * Score every candidate against per-square change values.
+ *   change: { [square]: 0..1 }
+ * Returns candidates sorted cheapest first, each with `cost`.
+ */
+export function rankCandidates(candidates, change, cfg) {
+  const c = new Float32Array(64);
+  let total = 0;
+  for (let i = 0; i < 64; i++) {
+    c[i] = change[SQUARES[i]] || 0;
+    total += c[i];
+  }
+  const w = cfg.outsideWeight;
+  const ranked = candidates.map((g) => {
+    let inside = 0;
+    let minC = 1;
+    for (const s of g.squares) {
+      inside += c[s];
+      if (c[s] < minC) minC = c[s];
+    }
+    const cost = g.squares.length - inside + w * (total - inside);
+    return { ...g, cost, minC };
+  });
+  ranked.sort((a, b) => a.cost - b.cost || a.plies - b.plies);
+  return ranked;
+}
+
+/**
+ * Decide what the camera saw.
+ *   expectedKey: key of the move we are waiting for (computer's move), if any.
+ * Returns { status, best, candidates }, status one of:
+ *   'none'       nothing meaningful changed
+ *   'busy'       too much changed (hand over the board, camera bumped)
+ *   'confident'  best is the move
+ *   'uncertain'  can't tell; candidates holds the most likely options
+ */
+export function decide({ ranked, maxZ, changedCount }, cfg, visionCfg, expectedKey) {
+  if (maxZ < visionCfg.hiMin) return { status: 'none', best: null, candidates: [] };
+  if (changedCount > visionCfg.maxChangedSquares) return { status: 'busy', best: null, candidates: [] };
+  const top = ranked.slice(0, 4);
+  if (!ranked.length) return { status: 'uncertain', best: null, candidates: [] };
+  const best = ranked[0];
+
+  if (expectedKey) {
+    const exp = ranked.find((g) => g.key === expectedKey);
+    if (
+      exp &&
+      exp.cost <= cfg.maxCostExpected &&
+      exp.cost <= best.cost + cfg.expectedSlack &&
+      exp.minC >= cfg.minSquareChangeExpected
+    ) {
+      return { status: 'confident', best: exp, candidates: top };
+    }
+  }
+
+  // A rival that touches only some of the best move's squares (king-only vs
+  // castling, the computer's move alone vs. it plus the player's reply) can't
+  // explain the rest of the changes, so it doesn't count against the margin
+  // when all of the best move's squares clearly changed.
+  const covers = (big, small) =>
+    small.squares.length < big.squares.length && small.squares.every((s) => big.squares.includes(s));
+  const rival = ranked
+    .slice(1)
+    .find((g) => !(best.minC >= cfg.minSquareChange && covers(best, g)));
+  const margin = rival ? rival.cost - best.cost : Infinity;
+  // Every square the move touches must visibly change, not just most of them.
+  if (best.cost <= cfg.maxCost && margin >= cfg.minMargin && best.minC >= cfg.minSquareChange) {
+    return { status: 'confident', best, candidates: top };
+  }
+  return { status: 'uncertain', best, candidates: top };
+}
+
+export function moveKey(move) {
+  return move.from + move.to;
+}
+
