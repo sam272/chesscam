@@ -11,6 +11,12 @@ import { cellsToSquares, spillMap } from '../src/vision/geometry.js';
 import { buildCandidates, rankCandidates, decide } from '../src/vision/matcher.js';
 import { VISION, MATCH } from '../src/config.js';
 
+// Knight development from the starting position, both sides, several ways.
+export const KNIGHT_GAMES = [
+  'Nf3 Nf6 Nc3 Nc6 e4 e5 Nh4 Nh5 Nb5 Nb4 Na3 Na6',
+  'Nc3 d5 Nf3 Nc6 d4 Nf6 Bf4 Nh5 Ne5 Nb4',
+].map((g) => g.split(' '));
+
 export const GAMES = [
   'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7',
   'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5 Nb3 Be6 f3 Be7 Qd2 O-O O-O-O Nbd7 g4 b5',
@@ -29,8 +35,16 @@ function physicalSteps(m) {
   return [[m.from, m.to]];
 }
 
-export async function runBench({ azimuth = 75, elevation = 58, noise = 8, style = 'standard', retries = 0, games = GAMES } = {}) {
-  const sim = new SimulatedBoard({ azimuth, elevation, noise, style, interactive: false });
+// The setup KnightVision is tuned for: phone on a tripod at the side of the
+// board, about 50 degrees up, portrait, wide lens (board ~70% of the width),
+// wooden set.
+export const SIDE_VIEW = { azimuth: 270, elevation: 50, style: 'wood', width: 360, height: 640, fill: 0.7 };
+
+export async function runBench({
+  azimuth = 75, elevation = 58, noise = 8, style = 'standard', pieces = 'staunton', retries = 0, games = GAMES,
+  width = 640, height = 480, fill = 0.88,
+} = {}) {
+  const sim = new SimulatedBoard({ azimuth, elevation, noise, style, pieces, width, height, fill, interactive: false });
   const sampler = new SquareSampler({ samplesPerSide: VISION.samplesPerSide, inset: VISION.sampleInset });
   sampler.setCorners(sim.trueCorners(), sim.width, sim.height);
   const rot = sim.trueRotation();
@@ -65,7 +79,8 @@ export async function runBench({ azimuth = 75, elevation = 58, noise = 8, style 
         if (attempt > 0) tracker.retry?.(4);
         for (let i = 0; i < 30 && !settled; i++) frame();
         if (!settled) break;
-        const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true })), cellsToSquares(settled.change, rot), MATCH, spill);
+        const pillar = settled.pillarChange ? cellsToSquares(settled.pillarChange, rot) : null;
+        const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true })), cellsToSquares(settled.change, rot), MATCH, spill, pillar);
         d = decide({ ranked, maxChange: settled.maxChange, changedCount: settled.changedCount }, MATCH, VISION);
         if (d.status === 'confident') break;
       }
@@ -83,5 +98,5 @@ export async function runBench({ azimuth = 75, elevation = 58, noise = 8, style 
       if (settled) tracker.setReference(settled.features);
     }
   }
-  return { config: `${style} az${azimuth} el${elevation} noise${noise}`, ...counts, misses };
+  return { config: `${style}/${pieces} az${azimuth} el${elevation} noise${noise} ${width}x${height}`, ...counts, misses };
 }

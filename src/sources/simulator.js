@@ -10,7 +10,12 @@ import { orderCorners } from '../vision/geometry.js';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
-const HEIGHT = { p: 0.75, n: 0.95, b: 1.05, r: 0.85, q: 1.25, k: 1.4 };
+// Piece heights in squares. 'staunton' matches a tournament set (king about
+// 1.75 squares tall); 'short' is the squat set the simulator first used.
+const HEIGHTS = {
+  staunton: { p: 0.9, n: 1.15, b: 1.3, r: 1.0, q: 1.55, k: 1.75 },
+  short: { p: 0.75, n: 0.95, b: 1.05, r: 0.85, q: 1.25, k: 1.4 },
+};
 const FILES = 'abcdefgh';
 
 // 'standard': white/black plastic pieces. 'wood': boxwood and dark-stained
@@ -35,7 +40,10 @@ export class SimulatedBoard extends EventTarget {
    *   0 = behind White, 90 = beside the h-file, 180 = behind Black.
    * elevation: camera angle above the table, degrees.
    */
-  constructor({ width = 640, height = 480, azimuth = 75, elevation = 58, noise = 5, style = 'standard', interactive = true } = {}) {
+  constructor({
+    width = 640, height = 480, azimuth = 75, elevation = 58, noise = 5, style = 'standard', pieces = 'staunton',
+    fill = 0.88, interactive = true,
+  } = {}) {
     super();
     this.kind = 'simulator';
     this.canvas = document.createElement('canvas');
@@ -45,6 +53,8 @@ export class SimulatedBoard extends EventTarget {
     this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
     this.noise = noise;
     this.style = STYLES[style] || STYLES.standard;
+    this.fill = fill; // how much of the frame the board takes up (a wide lens makes it smaller)
+    this.heights = HEIGHTS[pieces] || HEIGHTS.staunton;
     this.noiseTable = new Int8Array(65536);
     for (let i = 0; i < this.noiseTable.length; i++) {
       this.noiseTable[i] = Math.round((Math.random() * 2 - 1) * noise);
@@ -147,13 +157,13 @@ export class SimulatedBoard extends EventTarget {
     this.offset = [0, 0];
     const pts = [];
     for (const [x, y] of [[-0.6, -0.6], [8.6, -0.6], [8.6, 8.6], [-0.6, 8.6]]) {
-      pts.push(this.project([x, y, 0]), this.project([x, y, 1.4]));
+      pts.push(this.project([x, y, 0]), this.project([x, y, 1.8]));
     }
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);
     const bw = Math.max(...xs) - Math.min(...xs);
     const bh = Math.max(...ys) - Math.min(...ys);
-    this.focal = 0.88 * Math.min(this.canvas.width / bw, this.canvas.height / bh);
+    this.focal = this.fill * Math.min(this.canvas.width / bw, this.canvas.height / bh);
     const cx = ((Math.max(...xs) + Math.min(...xs)) / 2) * this.focal;
     const cy = ((Math.max(...ys) + Math.min(...ys)) / 2) * this.focal;
     this.offset = [this.canvas.width / 2 - cx, this.canvas.height / 2 - cy];
@@ -284,7 +294,7 @@ export class SimulatedBoard extends EventTarget {
     ctx.stroke();
     // Body: the glyph, stretched to the piece's projected height.
     const base = this.project([x, y, 0.05]);
-    const top = this.project([x, y, HEIGHT[type]]);
+    const top = this.project([x, y, this.heights[type]]);
     const h = Math.max(6, base[1] - top[1]);
     const w = (this.focal * 0.78) / base[2];
     ctx.save();

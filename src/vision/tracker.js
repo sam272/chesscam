@@ -9,13 +9,15 @@
 // auto-exposure has had longer to settle after the hand left).
 //
 // Events (EventTarget):
-//   'settled'  detail: { scores, z, max, change, maxChange, changedCount,
-//                        noise, features, attempt }
+//   'settled'  detail: { scores, z, max, change, pillarChange, maxChange,
+//                        changedCount, noise, features, attempt }
+//   (change: per cell 0..1 from the squares themselves; pillarChange: from
+//   the upright strips where pieces stand, see sampler.js)
 //   'motion'   detail: { level }   (fires when movement starts)
 //   'frame'    detail: { motion, state, live }   (every processed frame)
 
-import { cellMeans } from './sampler.js';
-import { changeScores, normalizeScores, changeProbabilities, motionScore } from './diff.js';
+import { cellMeans, PILLAR } from './sampler.js';
+import { changeScores, normalizeScores, changeProbabilities, motionScore, pillarScores, channelGains } from './diff.js';
 
 export class BoardTracker extends EventTarget {
   constructor(cfg) {
@@ -133,6 +135,13 @@ export class BoardTracker extends EventTarget {
       if (change[i] >= 0.5) changedCount++;
       if (change[i] > maxChange) maxChange = change[i];
     }
-    return { scores, z, max, change, maxChange, changedCount, noise, features: Float32Array.from(features) };
+    let pillarChange = null;
+    const offset = 64 * this.perCell * 3;
+    if (features.length > offset) {
+      const gains = channelGains(this.referenceMeans, means);
+      const p = normalizeScores(pillarScores(this.reference, features, offset, PILLAR.cols, PILLAR.rows, gains));
+      pillarChange = changeProbabilities(p.z, p.max, this.cfg).change;
+    }
+    return { scores, z, max, change, pillarChange, maxChange, changedCount, noise, features: Float32Array.from(features) };
   }
 }

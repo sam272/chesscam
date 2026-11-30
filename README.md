@@ -16,9 +16,13 @@ the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
    in Chrome on a computer with a webcam. Optional: *Add to Home Screen*
    (Share or ⋮ menu) for a full-screen app. If the screen dims during a
    game, turn off Auto-Lock while you play.
-2. Put the phone on a tripod **beside** the board, high enough to see all
-   64 squares. Higher and more overhead is better; it copes down to about
-   30° above the table.
+2. Put the phone on a tripod at the **side** of the board, level with the
+   middle, looking down at roughly 45–55°: about the view from a chair at
+   the side. Portrait is fine, and the 0.5× lens is fine if the whole board
+   doesn't fit otherwise. This is the setup KnightVision is tuned and tested
+   for; it copes down to about 25° from the side. Low views from a corner
+   (around 35°) are the weakest: the board can occasionally be misplaced, so
+   check the grid lines up.
 3. Choose an opponent: the **Computer** (pick your colour and its strength)
    or **Another person** (optional names for the game record).
 4. Set up the pieces and tap **Set up the camera**. The app finds the
@@ -83,10 +87,15 @@ changed*:
    should change (castling: four squares, en passant: three). The move
    whose prediction best fits what changed wins, as long as it fits well,
    clearly beats the alternatives, and nothing it can't explain changed a
-   lot. A change just behind a move's squares in the picture is excused,
-   since a tall piece can overlap the square behind it. If the app isn't
-   sure, it looks again twice (more frames, exposure settled) and only then
-   asks. Between two
+   lot. Changes on squares a moving piece overlaps in the picture are
+   excused; which squares those are is worked out from the camera's angle at
+   each spot (a low camera makes tall pieces cover two squares behind them,
+   kings and queens more than knights). When two moves explain the board
+   equally well, such as a back-row knight versus the pawn in front of it to
+   the same square, the app looks at where the piece itself stands up in the
+   picture: a knight leaving shows as its body disappearing even when its
+   square is hidden behind the pieces in front. If the app isn't sure, it
+   looks again twice (more frames, exposure settled) and only then asks. Between two
    people it also considers pairs of moves, in case the second player moved
    before the board went still. Kings moved onto the centre squares are
    checked too, as a result signal; two kings next to each other can't
@@ -136,7 +145,10 @@ read every move from the pixels.
 `runBench({ style: 'wood', azimuth: 45, elevation: 40, noise: 8, retries: 2 })`
 in the console to play scripted games and count moves read correctly,
 unsure and wrong. The `wood` style is a low-contrast wooden set (light
-pieces on light squares), the hardest case.
+pieces on light squares), the hardest case; pieces are tournament
+proportions (king about 1.75 squares tall). `SIDE_VIEW` in `tests/bench.js`
+is the recommended setup (side view, ~50°, portrait, 0.5× lens, wooden set),
+and `KNIGHT_GAMES` covers knight development from the starting position.
 
 The camera needs HTTPS, so to try it on a phone, push to `main` and use the
 GitHub Pages site.

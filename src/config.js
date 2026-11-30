@@ -48,6 +48,8 @@ export const MATCH = {
   // ...unless it's just behind one of the move's squares in the picture, where
   // a tall piece can overlap it.
   spillWeight: 0.35,
+  // ...or beside that line (a wide piece overlaps them less).
+  sideWeight: 0.6,
   // Accept the best move automatically if its cost is at most this...
   maxCost: 1.3,
   // ...and it beats the runner-up by at least this much...
@@ -57,6 +59,11 @@ export const MATCH = {
   // (or this much, when the runner-up is at least clearMargin behind)
   minSquareChangeClear: 0.2,
   clearMargin: 1.2,
+  // (or up to this cost, when the runner-up is at least clearMargin behind)
+  maxCostClear: 2,
+  // When two moves tie, the one whose own squares changed more where pieces
+  // stand up in the picture wins, if it leads by this much (0..1).
+  pillarLead: 0.35,
   // ...and no square it can't explain (other than overlap) changed more than this.
   maxUnexplained: 0.6,
   // When we know which move to expect (the computer's), be more lenient.

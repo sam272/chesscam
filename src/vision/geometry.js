@@ -209,31 +209,69 @@ export function minSideLength(c) {
 }
 
 /**
- * For each square (a1 = 0), the neighbouring squares just behind it as the
- * camera sees it: a piece standing on the square can overlap them in the
- * picture, so a change there may just be the piece's top.
+ * How an upright object at board point (u, v) appears: its base in the
+ * picture, pixels per square sideways, and pixels per square of height
+ * (straight up the picture). From the local stretch of the board: a small
+ * circle on the board looks like an ellipse whose flatness gives the camera's
+ * angle above the board (flat ellipse = low camera = tall-looking pieces).
  */
-export function spillMap(corners, rotation) {
+export function uprightAt(H, u, v) {
+  const e = 0.01;
+  const base = applyHomography(H, u, v);
+  const [x1, y1] = applyHomography(H, u + e, v);
+  const [x2, y2] = applyHomography(H, u, v + e);
+  const a = (x1 - base[0]) / e, b = (x2 - base[0]) / e, c = (y1 - base[1]) / e, d = (y2 - base[1]) / e;
+  // singular values of [[a, b], [c, d]]
+  const p = a * a + c * c, q = a * b + c * d, r = b * b + d * d;
+  const mid = (p + r) / 2;
+  const disc = Math.sqrt(Math.max(0, mid * mid - (p * r - q * q)));
+  const big = Math.sqrt(mid + disc);
+  const small = Math.sqrt(Math.max(0, mid - disc));
+  const sinE = Math.min(1, Math.max(0.15, small / big));
+  return { base, sideways: big, up: big * Math.sqrt(1 - sinE * sinE) };
+}
+
+/**
+ * For each square (a1 = 0), the squares a piece standing on it overlaps in
+ * the picture, most-covered first; partly covered ones are in `.side`.
+ * Worked out from the geometry: the piece is an upright box (pieces stand
+ * straight up the picture) whose height on screen follows the camera's
+ * angle at that spot, and each other square's floor is checked against it.
+ * A low camera makes pieces cover several squares behind them; a corner
+ * view makes them cover the diagonal ones.
+ */
+export function spillMap(corners, rotation, { height = 1.4, tallHeight = 1.8, halfWidth = 0.4 } = {}) {
   const H = boardToImage(corners);
-  const centre = (f, r) => {
-    const [gx, gy] = squareToGrid(f, r, rotation);
-    return applyHomography(H, gx + 0.5, gy + 0.5);
+  // Test points on each square's floor (3 x 3, inside the square).
+  const floor = [];
+  for (let i = 0; i < 64; i++) {
+    const [gx, gy] = squareToGrid(i % 8, Math.floor(i / 8), rotation);
+    const pts = [];
+    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) pts.push(applyHomography(H, gx + 0.25 + 0.25 * a, gy + 0.25 + 0.25 * b));
+    floor.push(pts);
+  }
+  const coverage = (i, h) => {
+    const [gx, gy] = squareToGrid(i % 8, Math.floor(i / 8), rotation);
+    const { base, sideways, up } = uprightAt(H, gx + 0.5, gy + 0.5);
+    const x0 = base[0] - halfWidth * sideways;
+    const x1 = base[0] + halfWidth * sideways;
+    const top = base[1] - h * up;
+    const covered = [];
+    for (let t = 0; t < 64; t++) {
+      if (t === i) continue;
+      const n = floor[t].filter(([x, y]) => x >= x0 && x <= x1 && y >= top && y <= base[1]).length;
+      if (n >= 2) covered.push([n, t]);
+    }
+    covered.sort((p, q) => q[0] - p[0]);
+    const list = covered.filter(([n]) => n >= 4).map(([, t]) => t);
+    list.side = covered.filter(([n]) => n < 4).map(([, t]) => t);
+    return list;
   };
   const out = [];
   for (let i = 0; i < 64; i++) {
-    const f = i % 8;
-    const r = Math.floor(i / 8);
-    const [x, y] = centre(f, r);
-    const behind = [];
-    for (let df = -1; df <= 1; df++) {
-      for (let dr = -1; dr <= 1; dr++) {
-        if ((!df && !dr) || f + df < 0 || f + df > 7 || r + dr < 0 || r + dr > 7) continue;
-        const [nx, ny] = centre(f + df, r + dr);
-        // "Behind" = higher up in the picture (pieces stand up the screen).
-        if ((y - ny) / Math.hypot(nx - x, ny - y) > 0.3) behind.push((r + dr) * 8 + f + df);
-      }
-    }
-    out.push(behind);
+    const list = coverage(i, height);
+    list.tall = coverage(i, tallHeight); // for kings and queens
+    out.push(list);
   }
   return out;
 }

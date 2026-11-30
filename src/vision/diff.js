@@ -89,6 +89,42 @@ export function changeScores(ref, cur, samplesPerSide, refMeans, curMeans) {
   return scores;
 }
 
+/**
+ * Change score per cell for the pillar strips (see sampler.js): each sample
+ * is compared with the closest of itself and the samples just above/below
+ * it in the reference, then the larger half of the differences is averaged.
+ */
+export function pillarScores(ref, cur, offset, cols, rows, gains) {
+  const per = cols * rows;
+  const [g0, g1, g2] = gains;
+  const scores = new Float32Array(64);
+  const diffs = new Float32Array(per);
+  const half = per >> 1;
+  for (let cell = 0; cell < 64; cell++) {
+    const base = offset + cell * per * 3;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const o = base + 3 * (r * cols + c);
+        const R = cur[o] * g0, G = cur[o + 1] * g1, B = cur[o + 2] * g2;
+        let best = Infinity;
+        for (let dr = -1; dr <= 1; dr++) {
+          const rr = r + dr;
+          if (rr < 0 || rr >= rows) continue;
+          const q = base + 3 * (rr * cols + c);
+          const d = Math.abs(R - ref[q]) + Math.abs(G - ref[q + 1]) + Math.abs(B - ref[q + 2]);
+          if (d < best) best = d;
+        }
+        diffs[r * cols + c] = best;
+      }
+    }
+    diffs.sort();
+    let sum = 0;
+    for (let k = half; k < per; k++) sum += diffs[k];
+    scores[cell] = sum / (per - half);
+  }
+  return scores;
+}
+
 /** Subtract the board-wide median (most squares don't change in a move). */
 export function normalizeScores(scores) {
   const med = median(scores);

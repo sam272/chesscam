@@ -1,15 +1,28 @@
-// Samples a small grid of colours from the inside of each of the 64 squares.
+// Samples a small grid of colours from the inside of each of the 64 squares
+// (the "floor"), and a narrow upright strip rising from each square's centre
+// where a piece standing there appears in the picture (the "pillar").
+//
+// The pillar matters when the camera looks along the board: a back-row
+// square is then mostly hidden behind the piece in front of it, but the
+// piece standing on it still sticks up into view.
+//
 // The result ("features") is a Float32Array laid out as
-//   [cell 0: sample 0 r,g,b, sample 1 r,g,b, ...][cell 1: ...]...
+//   [floor: cell 0: sample 0 r,g,b, sample 1 r,g,b, ...][cell 1: ...]...
+//   [pillar: cell 0: samples...][cell 1: ...]...
 // where cell = gy * 8 + gx in calibrated grid order.
 
-import { applyHomography, boardToImage } from './geometry.js';
+import { applyHomography, boardToImage, uprightAt } from './geometry.js';
+
+/** Pillar strip: columns x rows of samples, between these heights (in squares) above the board. */
+export const PILLAR = { cols: 3, rows: 6, from: 0.45, to: 0.85, halfWidth: 0.2 };
 
 export class SquareSampler {
   constructor({ samplesPerSide = 10, inset = 0.16 } = {}) {
     this.n = samplesPerSide;
     this.inset = inset;
     this.perCell = this.n * this.n;
+    this.pillarPerCell = PILLAR.cols * PILLAR.rows;
+    this.pillarOffset = 64 * this.perCell * 3; // where pillar samples start in features
     this.coords = null; // Float32Array of x,y pairs in frame pixels
     this.frameW = 0;
     this.frameH = 0;
@@ -27,8 +40,12 @@ export class SquareSampler {
     this.frameH = frameH;
     const { n, inset } = this;
     const span = 1 - 2 * inset;
-    const coords = new Float32Array(64 * n * n * 2);
+    const coords = new Float32Array((64 * n * n + 64 * this.pillarPerCell) * 2);
     let k = 0;
+    const put = (x, y) => {
+      coords[k++] = Math.min(Math.max(x, 0), frameW - 1.001);
+      coords[k++] = Math.min(Math.max(y, 0), frameH - 1.001);
+    };
     for (let cell = 0; cell < 64; cell++) {
       const gx = cell % 8;
       const gy = Math.floor(cell / 8);
@@ -36,9 +53,17 @@ export class SquareSampler {
         for (let i = 0; i < n; i++) {
           const u = gx + inset + ((i + 0.5) / n) * span;
           const v = gy + inset + ((j + 0.5) / n) * span;
-          const [x, y] = applyHomography(H, u, v);
-          coords[k++] = Math.min(Math.max(x, 0), frameW - 1.001);
-          coords[k++] = Math.min(Math.max(y, 0), frameH - 1.001);
+          put(...applyHomography(H, u, v));
+        }
+      }
+    }
+    for (let cell = 0; cell < 64; cell++) {
+      const { base, sideways, up } = uprightAt(H, (cell % 8) + 0.5, Math.floor(cell / 8) + 0.5);
+      for (let r = 0; r < PILLAR.rows; r++) {
+        const z = PILLAR.from + ((PILLAR.to - PILLAR.from) * r) / (PILLAR.rows - 1);
+        for (let c = 0; c < PILLAR.cols; c++) {
+          const side = PILLAR.halfWidth * ((2 * c) / (PILLAR.cols - 1) - 1);
+          put(base[0] + side * sideways, base[1] - z * up);
         }
       }
     }

@@ -218,11 +218,12 @@ export class Game extends EventTarget {
   /**
    * Called when the board settles after movement.
    *   change: { [square]: 0..1 }, maxChange, changedCount from the tracker;
-   *   spill: which squares sit just behind which in the picture (optional).
+   *   spill: which squares sit just behind which in the picture (optional);
+   *   pillar: change where pieces stand up in the picture (optional).
    * Returns { status, accepted } — when accepted is true, the caller should
    * make the settled frame the new reference.
    */
-  async onBoardSettled({ change, maxChange, changedCount, spill = null }) {
+  async onBoardSettled({ change, maxChange, changedCount, spill = null, pillar = null }) {
     if (!this.watching) return { status: 'ignored', accepted: false };
     // While a result waits for confirmation, read the board as before it.
     const phase = this.phase === 'confirm' ? this.proposal.prevPhase : this.phase;
@@ -242,7 +243,7 @@ export class Game extends EventTarget {
       followUps = (m) => new Chess(m.after).moves({ verbose: true });
     }
     const candidates = [...buildCandidates(fen, legal, followUps), ...kingSignalCandidates(fen)];
-    const ranked = rankCandidates(candidates, change, MATCH, spill);
+    const ranked = rankCandidates(candidates, change, MATCH, spill, pillar);
     const decision = decide({ ranked, maxChange, changedCount }, MATCH, VISION, expectedKey);
     this.lastCandidates = decision.candidates;
     const signal = decision.status === 'confident' && decision.best.signal ? decision.best.signal : null;

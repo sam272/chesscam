@@ -46,7 +46,8 @@ function recognise(env, chess, settled, rotation, expectedKey) {
   const change = cellsToSquares(settled.change, rotation);
   // Like the app: overlap from tall pieces is allowed for (spill map).
   const spill = spillMap(env.sim.trueCorners(), rotation);
-  const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true })), change, MATCH, spill);
+  const pillar = settled.pillarChange ? cellsToSquares(settled.pillarChange, rotation) : null;
+  const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true })), change, MATCH, spill, pillar);
   return decide({ ranked, maxChange: settled.maxChange, changedCount: settled.changedCount }, MATCH, VISION, expectedKey);
 }
 
@@ -144,7 +145,7 @@ test('two players: back-to-back moves are recognised from pixels', () => {
   const settled = physicalMove(env, [['e2', 'e4'], ['e7', 'e5']]);
   const change = cellsToSquares(settled.change, rot);
   const followUps = (m) => new Chess(m.after).moves({ verbose: true });
-  const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true }), followUps), change, MATCH, spillMap(env.sim.trueCorners(), rot));
+  const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true }), followUps), change, MATCH, spillMap(env.sim.trueCorners(), rot), cellsToSquares(settled.pillarChange, rot));
   const d = decide({ ranked, maxChange: settled.maxChange, changedCount: settled.changedCount }, MATCH, VISION);
   eq(`${d.status} ${d.best?.key}`, 'confident e2e4 e7e5');
 });
@@ -161,7 +162,7 @@ test('kings in the centre are recognised from pixels', () => {
   const chess = new Chess();
   const settled = physicalMove(env, [['e1', 'e4'], ['e8', 'd5']]);
   const cands = [...buildCandidates(chess.fen(), chess.moves({ verbose: true })), ...kingSignalCandidates(chess.fen())];
-  const ranked = rankCandidates(cands, cellsToSquares(settled.change, rot), MATCH, spillMap(env.sim.trueCorners(), rot));
+  const ranked = rankCandidates(cands, cellsToSquares(settled.change, rot), MATCH, spillMap(env.sim.trueCorners(), rot), cellsToSquares(settled.pillarChange, rot));
   const d = decide({ ranked, maxChange: settled.maxChange, changedCount: settled.changedCount }, MATCH, VISION);
   eq(`${d.status} ${d.best?.signal}`, 'confident 1-0');
 });
@@ -194,7 +195,7 @@ test('after a game, the board being set up again is recognised as a new game', (
   assert(resetStart > 1.5 && resetStart > resetFinal + 1, `reset board not recognised (${resetStart.toFixed(1)} vs ${resetFinal.toFixed(1)})`);
 });
 
-import { runBench } from './bench.js';
+import { runBench, KNIGHT_GAMES, GAMES, SIDE_VIEW } from './bench.js';
 
 // The wooden-set benchmark (light pieces on light squares are faint), as a
 // regression guard for detection tuning. Before tuning: 43/58 with 2 wrong.
@@ -203,3 +204,26 @@ test('wooden set: whole games read with at most 4 unsure moves and none wrong', 
   assert(r.wrong === 0, `wrong moves accepted: ${r.misses.join('; ')}`);
   assert(r.correct >= 54, `${r.correct}/58 correct: ${r.misses.join('; ')}`);
 });
+
+// Knight moves from the back row. Seen from behind the other player, the
+// knight's square is hidden behind its pawn and the knight landing overlaps
+// the pawn's square, so it used to look exactly like the pawn move.
+// Also from the side with a low tripod: each back row then lines up
+// front-to-back from the camera and tall pieces overlap two squares behind.
+for (const [azimuth, elevation] of [[0, 45], [180, 45], [20, 45], [90, 30], [270, 30], [105, 30]]) {
+  test(`knight moves read (camera ${azimuth}°, ${elevation}° up)`, async () => {
+    const r = await runBench({ azimuth, elevation, retries: 2, games: KNIGHT_GAMES });
+    assert(r.wrong === 0, `wrong moves accepted: ${r.misses.join('; ')}`);
+    assert(r.correct >= 21, `${r.correct}/22 correct: ${r.misses.join('; ')}`);
+  });
+}
+
+// The recommended setup (see bench.js SIDE_VIEW): side view, ~50° up,
+// portrait, 0.5× lens, wooden set, ordinary and noisy (ultra-wide) camera.
+for (const noise of [8, 14]) {
+  test(`recommended setup: every benchmark move read (camera noise ${noise})`, async () => {
+    const r = await runBench({ ...SIDE_VIEW, noise, retries: 2, games: [...GAMES, ...KNIGHT_GAMES] });
+    assert(r.wrong === 0, `wrong moves accepted: ${r.misses.join('; ')}`);
+    assert(r.correct >= 78, `${r.correct}/80 correct: ${r.misses.join('; ')}`);
+  });
+}

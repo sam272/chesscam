@@ -49,7 +49,7 @@ export function kingSignalCandidates(beforeFen) {
       const squares = changedSquares(before, after);
       const result = isLight(a) === isLight(b) ? (isLight(a) ? '1-0' : '0-1') : '1/2-1/2';
       const key = `signal ${[...squares].sort((x, y) => x - y).join(',')}`;
-      if (!groups.has(key)) groups.set(key, { key, squares, options: [], plies: 0, signal: result, from: null, to: null });
+      if (!groups.has(key)) groups.set(key, { key, squares, options: [], plies: 0, signal: result, from: null, to: null, tall: true });
     }
   }
   return [...groups.values()];
@@ -97,7 +97,8 @@ export function buildCandidates(beforeFen, legal, followUps) {
     const key = moves.map((m) => m.from + m.to).join(' ');
     let g = groups.get(key);
     if (!g) {
-      g = { key, squares, options: [], plies: moves.length, from: first.from, to: first.to };
+      const tall = moves.some((m) => m.piece === 'k' || m.piece === 'q');
+      g = { key, squares, options: [], plies: moves.length, from: first.from, to: first.to, tall };
       groups.set(key, g);
     }
     g.options.push(moves);
@@ -111,15 +112,19 @@ export function buildCandidates(beforeFen, legal, followUps) {
 
 /**
  * Score every candidate against per-square change values.
- *   change: { [square]: 0..1 }
+ *   change: { [square]: 0..1 } from the squares themselves
  *   spill:  optional, spill[squareIndex] = squares just behind it in the
- *           picture (see geometry.spillMap); without it every unexplained
- *           change counts in full.
+ *           picture, best-aligned first (see geometry.spillMap); without it
+ *           every unexplained change counts in full.
+ *   pillar: optional { [square]: 0..1 } from where pieces stand up in the
+ *           picture (see sampler.js). It isn't used in the cost (tall pieces
+ *           spread pillar changes too widely for that) but kept per square
+ *           to break ties in decide().
  * Returns candidates sorted cheapest first, each with `cost`, `minC` (the
- * weakest change among its squares) and `maxOther` (the strongest change it
- * can't explain).
+ * weakest change among its squares), `maxOther` (the strongest change it
+ * can't explain) and `pill` (pillar change on each of its squares).
  */
-export function rankCandidates(candidates, change, cfg, spill = null) {
+export function rankCandidates(candidates, change, cfg, spill = null, pillar = null) {
   const c = new Float32Array(64);
   let total = 0;
   for (let i = 0; i < 64; i++) {
@@ -136,15 +141,26 @@ export function rankCandidates(candidates, change, cfg, spill = null) {
       if (c[s] < minC) minC = c[s];
     }
     let spillSum = 0;
+    let sideSum = 0;
     const behind = new Set();
+    const beside = new Set();
     if (spill) {
-      for (const s of g.squares) for (const b of spill[s]) if (!own.has(b)) behind.add(b);
+      for (const s of g.squares) {
+        // Kings and queens are taller, so they overlap more of the picture.
+        const sp = g.tall && spill[s].tall ? spill[s].tall : spill[s];
+        for (const b of sp) if (!own.has(b)) behind.add(b);
+        for (const b of sp.side || []) if (!own.has(b) && !behind.has(b)) beside.add(b);
+      }
+      for (const b of beside) if (behind.has(b)) beside.delete(b);
       for (const b of behind) spillSum += c[b];
+      for (const b of beside) sideSum += c[b];
     }
-    const otherSum = total - inside - spillSum;
-    const cost = g.squares.length - inside + cfg.spillWeight * spillSum + cfg.outsideWeight * otherSum;
-    const other = strongest.find((i) => !own.has(i) && !behind.has(i));
-    return { ...g, cost, minC, maxOther: other === undefined ? 0 : c[other] };
+    const otherSum = total - inside - spillSum - sideSum;
+    const cost =
+      g.squares.length - inside + cfg.spillWeight * spillSum + cfg.sideWeight * sideSum + cfg.outsideWeight * otherSum;
+    const other = strongest.find((i) => !own.has(i) && !behind.has(i) && !beside.has(i));
+    const pill = g.squares.map((sq) => (pillar ? pillar[SQUARES[sq]] || 0 : 0));
+    return { ...g, cost, minC, maxOther: other === undefined ? 0 : c[other], pill };
   });
   ranked.sort((a, b) => a.cost - b.cost || a.plies - b.plies);
   return ranked;
@@ -185,21 +201,47 @@ export function decide({ ranked, maxChange, changedCount }, cfg, visionCfg, expe
   // when all of the best move's squares clearly changed.
   const covers = (big, small) =>
     small.squares.length < big.squares.length && small.squares.every((s) => big.squares.includes(s));
-  const rival = ranked
-    .slice(1)
-    .find((g) => !(best.minC >= cfg.minSquareChange && covers(best, g)));
-  const margin = rival ? rival.cost - best.cost : Infinity;
+  const rivalOf = (winner) =>
+    ranked.find((g) => g !== winner && !(winner.minC >= cfg.minSquareChange && covers(winner, g)));
   // Every square the move touches must visibly change, not just most of them,
-  // and nothing else may have clearly changed. A faint change on one square is
-  // enough when no other move comes anywhere close.
-  const minChange = margin >= cfg.clearMargin ? cfg.minSquareChangeClear : cfg.minSquareChange;
-  if (
-    best.cost <= cfg.maxCost &&
-    margin >= cfg.minMargin &&
-    best.minC >= minChange &&
-    best.maxOther <= cfg.maxUnexplained
-  ) {
-    return { status: 'confident', best, candidates: top };
+  // and nothing else may have clearly changed. When no other move comes
+  // anywhere close, a faint change and a bit more overlap are fine.
+  const accept = (winner, margin) => {
+    const clear = margin >= cfg.clearMargin;
+    return (
+      winner.cost <= (clear ? cfg.maxCostClear : cfg.maxCost) &&
+      margin >= cfg.minMargin &&
+      winner.minC >= (clear ? cfg.minSquareChangeClear : cfg.minSquareChange) &&
+      winner.maxOther <= cfg.maxUnexplained
+    );
+  };
+  const rival = rivalOf(best);
+  const margin = rival ? rival.cost - best.cost : Infinity;
+  if (accept(best, margin)) return { status: 'confident', best, candidates: top };
+
+  // Two moves explaining the board about equally well, e.g. a knight from the
+  // back row versus the pawn in front of it to the same square (seen from
+  // behind the other player, the knight's square is hidden and the knight
+  // arriving overlaps the pawn's square). Where a piece stands up in the
+  // picture settles it: the knight leaving shows as its body vanishing.
+  if (rival && margin < cfg.minMargin) {
+    const only = (a, b) => a.pill.filter((_, i) => !b.squares.includes(a.squares[i]));
+    const mean = (xs) => (xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : 0);
+    const lead = mean(only(best, rival)) - mean(only(rival, best));
+    if (Math.abs(lead) >= cfg.pillarLead) {
+      const winner = lead > 0 ? best : rival;
+      const next = ranked.find((g) => g !== best && g !== rival && !(winner.minC >= cfg.minSquareChange && covers(winner, g)));
+      const rest = next ? next.cost - winner.cost : Infinity;
+      // Normal (not relaxed) standards, and still clear of any third move.
+      if (
+        winner.cost <= cfg.maxCost &&
+        rest >= cfg.minMargin &&
+        winner.minC >= cfg.minSquareChange &&
+        winner.maxOther <= cfg.maxUnexplained
+      ) {
+        return { status: 'confident', best: winner, candidates: top };
+      }
+    }
   }
   return { status: 'uncertain', best, candidates: top };
 }

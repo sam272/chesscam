@@ -173,7 +173,9 @@ function renderGamesList() {
 async function useSource(kind) {
   if (app.source?.kind === kind) return;
   app.source?.stop();
-  app.source = kind === 'simulator' ? new SimulatedBoard() : new CameraSource();
+  // The simulator shows the recommended setup: from the side, about 50° up,
+  // with a wooden set.
+  app.source = kind === 'simulator' ? new SimulatedBoard({ azimuth: 270, elevation: 50, style: 'wood' }) : new CameraSource();
   await app.source.start({ deviceId: app.settings.cameraId, label: app.settings.cameraLabel });
   if (kind === 'camera') {
     rememberCamera();
@@ -645,6 +647,7 @@ async function handleSettled(detail) {
       maxChange: detail.maxChange,
       changedCount: detail.changedCount,
       spill: spillMap(viewport.corners, app.rotation),
+      pillar: detail.pillarChange ? cellsToSquares(detail.pillarChange, app.rotation) : null,
     });
     if (res.accepted) {
       app.tracker.setReference(detail.features);
