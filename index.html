@@ -28,6 +28,13 @@
       <div class="card">
         <h2>New game</h2>
         <div class="field">
+          <span class="field-label" id="lbl-opponent">Opponent</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="lbl-opponent">
+            <button type="button" role="radio" data-opponent="computer">Computer</button>
+            <button type="button" role="radio" data-opponent="person">Another person</button>
+          </div>
+        </div>
+        <div class="field vs-computer">
           <span class="field-label" id="lbl-color">You play</span>
           <div class="segmented" role="radiogroup" aria-labelledby="lbl-color">
             <button type="button" role="radio" data-color="w">White</button>
@@ -35,11 +42,16 @@
             <button type="button" role="radio" data-color="random">Random</button>
           </div>
         </div>
-        <div class="field">
+        <div class="field vs-computer">
           <label class="field-label" for="opt-level">Computer strength <output id="level-out"></output></label>
           <input id="opt-level" type="range" min="1" max="10" step="1">
         </div>
-        <label class="check"><input id="opt-announce-own" type="checkbox"> Read my moves back to me</label>
+        <div class="field names vs-person">
+          <label><span class="field-label">White</span><input id="opt-white-name" type="text" placeholder="Name (optional)" autocomplete="off" maxlength="40"></label>
+          <label><span class="field-label">Black</span><input id="opt-black-name" type="text" placeholder="Name (optional)" autocomplete="off" maxlength="40"></label>
+        </div>
+        <p class="muted small vs-person">The app watches the board, checks every move is legal, and records the game.</p>
+        <label class="check"><input id="opt-announce-own" type="checkbox"> <span id="lbl-announce">Read my moves back to me</span></label>
         <div class="actions">
           <button id="btn-start-camera" class="primary" type="button">Set up the camera</button>
           <button id="btn-resume" type="button" hidden>Resume game</button>
@@ -53,7 +65,7 @@
         <ol>
           <li>Put the phone on a tripod <strong>beside</strong> the board, high enough to see all 64 squares. The higher and more overhead, the better.</li>
           <li>Even, bright light works best. Avoid strong shadows falling across the board.</li>
-          <li>Set the pieces up in the starting position, then drag the four corner markers onto the corners of the playing area.</li>
+          <li>Set the pieces up in the starting position. The app finds the board by itself; if the grid doesn't line up, drag the four corner markers onto the corners of the playing area.</li>
           <li>Keep the phone and board still during the game. If either gets bumped, tap <em>Recalibrate</em>.</li>
           <li>On iPhone, use Safari and choose <em>Share → Add to Home Screen</em> for a full-screen app.</li>
         </ol>
@@ -70,12 +82,12 @@
     <section id="screen-calibrate" class="screen" hidden>
       <div id="cal-view-slot" class="view-slot"></div>
       <div class="card">
-        <p id="cal-instructions">Set up the pieces in the starting position. Drag the four markers onto the corners of the 8×8 squares (not the border).</p>
+        <p id="cal-instructions">Set up the pieces in the starting position.</p>
         <p id="cal-status" class="status-line" aria-live="polite"></p>
         <div id="cal-board" class="cal-board" hidden></div>
         <div class="actions">
           <button id="btn-cal-rotate" type="button">Rotate board ↻</button>
-          <button id="btn-cal-snap" type="button" hidden>Snap corners (simulator)</button>
+          <button id="btn-cal-find" type="button">Find board</button>
           <button id="btn-cal-done" class="primary" type="button">Start</button>
         </div>
       </div>
@@ -125,6 +137,16 @@
       <button type="button" data-piece="r">Rook</button>
       <button type="button" data-piece="b">Bishop</button>
       <button type="button" data-piece="n">Knight</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-end" class="dialog">
+    <h2>End the game</h2>
+    <div class="end-buttons">
+      <button type="button" data-end="w">White resigns</button>
+      <button type="button" data-end="b">Black resigns</button>
+      <button type="button" data-end="draw">Draw agreed</button>
+      <button type="button" data-end="cancel" class="primary">Keep playing</button>
     </div>
   </dialog>
 

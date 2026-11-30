@@ -12,8 +12,9 @@ import { SimulatedBoard } from './sources/simulator.js';
 import { SquareSampler } from './vision/sampler.js';
 import { BoardTracker } from './vision/tracker.js';
 import { detectOrientation } from './vision/orientation.js';
-import { cellsToSquares, isConvexQuad, minSideLength, orderCorners } from './vision/geometry.js';
-import { moveKey } from './vision/matcher.js';
+import { cellMapForRotation, cellsToSquares, isConvexQuad, minSideLength, orderCorners } from './vision/geometry.js';
+import { moveKey, placementFromFen } from './vision/matcher.js';
+import { BoardSearch } from './vision/boardFinder.js';
 import { Viewport } from './ui/viewport.js';
 import { BoardView } from './ui/boardView.js';
 
@@ -44,6 +45,9 @@ const app = {
   askTimer: null,
   handling: false,
   resyncOnSettle: false,
+  lastImage: null,
+  autoFind: null, // board search in progress: { manual, at, search }
+  cornerNote: '', // extra advice shown with the calibration status
   wakeLock: null,
 };
 
@@ -76,6 +80,14 @@ function goHome() {
 
 function refreshHome() {
   const s = app.settings;
+  const person = s.opponent === 'person';
+  document.body.classList.toggle('mode-person', person);
+  document.querySelectorAll('.segmented [data-opponent]').forEach((b) => {
+    b.setAttribute('aria-checked', String(b.dataset.opponent === s.opponent));
+  });
+  $('lbl-announce').textContent = person ? 'Read each move aloud' : 'Read my moves back to me';
+  if (document.activeElement !== $('opt-white-name')) $('opt-white-name').value = s.whiteName;
+  if (document.activeElement !== $('opt-black-name')) $('opt-black-name').value = s.blackName;
   document.querySelectorAll('.segmented [data-color]').forEach((b) => {
     b.setAttribute('aria-checked', String(b.dataset.color === s.playAs));
   });
@@ -107,6 +119,18 @@ document.querySelectorAll('.segmented [data-color]').forEach((b) =>
     saveSettings();
   }),
 );
+document.querySelectorAll('.segmented [data-opponent]').forEach((b) =>
+  b.addEventListener('click', () => {
+    app.settings.opponent = b.dataset.opponent;
+    saveSettings();
+  }),
+);
+for (const [id, key] of [['opt-white-name', 'whiteName'], ['opt-black-name', 'blackName']]) {
+  $(id).addEventListener('input', (e) => {
+    app.settings[key] = e.target.value;
+    settingsStore.save(app.settings);
+  });
+}
 $('opt-level').addEventListener('input', (e) => {
   app.settings.level = Number(e.target.value) - 1;
   saveSettings();
@@ -208,7 +232,8 @@ function enterCalibration() {
   }
   app.manualRotation = midGame;
   applyCorners(corners);
-  $('btn-cal-snap').hidden = kind !== 'simulator';
+  app.cornerNote = '';
+  startAutoFind({ delay: 700 }); // let the camera's exposure settle first
   $('btn-cal-done').textContent = midGame ? 'Continue game' : 'Start game';
   $('cal-board').hidden = !midGame;
   if (midGame) {
@@ -217,12 +242,12 @@ function enterCalibration() {
     calBoard.setOrientation(color);
     calBoard.render({ fen });
     $('cal-instructions').textContent =
-      'Check the corner markers sit on the corners of the 8×8 squares, and that the pieces match the board below.';
-    setCalStatus(`White's side is marked with the white line (${SIDE_NAME[app.rotation]}). Use Rotate if it's wrong.`);
+      'Make sure the pieces match the board below. If the grid doesn’t line up with the squares, tap Find board or drag the four markers onto the corners of the 8×8 squares.';
+    setCalStatus('Looking for the board…');
   } else {
     $('cal-instructions').textContent =
-      'Set up the pieces in the starting position. Drag the four markers onto the corners of the 8×8 squares (not the border).';
-    setCalStatus('Looking for the starting position…');
+      'Set up the pieces in the starting position. If the grid doesn’t line up with the squares, tap Find board or drag the four markers onto the corners of the 8×8 squares (not the border).';
+    setCalStatus('Looking for the board…');
   }
   startLoop();
 }
@@ -244,8 +269,66 @@ function applyCorners(corners) {
 
 viewport.onCornersChanged = (corners) => {
   applyCorners(corners);
+  app.autoFind = null; // the player is placing the corners by hand
+  app.cornerNote = '';
   if (!app.resuming && !app.recalibrating) app.manualRotation = false;
 };
+
+/** Pieces we expect on each grid cell mid-game (for scoring board candidates). */
+function occupiedCells(fen, rotation) {
+  const placement = placementFromFen(fen);
+  const map = cellMapForRotation(rotation);
+  const occ = new Array(64).fill(false);
+  for (let i = 0; i < 64; i++) if (placement[i]) occ[map[i]] = true;
+  return occ;
+}
+
+/**
+ * Look for the board and move the markers onto it. The search runs over a few
+ * consecutive frames (see BoardSearch), one per processed frame.
+ */
+function startAutoFind({ manual = false, delay = 0 } = {}) {
+  const midGame = !!app.resuming || app.recalibrating;
+  const fen = midGame ? (app.recalibrating ? app.game.chess.fen() : fenOf(app.resuming.pgn)) : null;
+  const search = new BoardSearch({
+    samplesPerSide: VISION.samplesPerSide,
+    inset: VISION.sampleInset,
+    expectStart: !midGame,
+    // Mid-game we know the position and which way round the board is.
+    occupied: midGame ? () => occupiedCells(fen, app.rotation) : null,
+  });
+  app.autoFind = { manual, at: performance.now() + delay, search };
+  setCalStatus('Looking for the board…');
+}
+
+function autoFindStep() {
+  if (!app.autoFind || !app.lastImage) return;
+  const step = app.autoFind.search.step(app.lastImage);
+  if (step.done) finishAutoFind(step.result, step.sure);
+}
+
+function finishAutoFind(res, sure) {
+  const { manual } = app.autoFind;
+  app.autoFind = null;
+  const midGame = !!app.resuming || app.recalibrating;
+  if (!res) {
+    setCalStatus(
+      manual
+        ? "Couldn't find the board. Make sure all of it is in view and evenly lit, or drag the four markers onto its corners."
+        : "Couldn't find the board automatically. Drag the four markers onto the corners of the 8×8 squares, or tap Find board to try again.",
+      'warn',
+    );
+    return;
+  }
+  applyCorners(res.corners);
+  if (!midGame) app.manualRotation = false;
+  app.cornerNote = sure ? '' : ' Not completely sure about the board: check the grid lines up with the squares.';
+  if (midGame) {
+    setCalStatus(`Board found. White is ${SIDE_NAME[app.rotation]} (white line); use Rotate if that's wrong.${app.cornerNote}`, sure ? 'ok' : 'warn');
+  } else {
+    setCalStatus(`Board found. Checking the starting position…${app.cornerNote}`, sure ? 'ok' : 'warn');
+  }
+}
 
 function setCalStatus(text, tone = '') {
   const el = $('cal-status');
@@ -254,6 +337,11 @@ function setCalStatus(text, tone = '') {
 }
 
 function calibrationTick(features) {
+  if (app.autoFind) {
+    // Searching: don't comment on the old marker positions meanwhile.
+    if (performance.now() >= app.autoFind.at && app.tracker.isQuiet && !viewport.drag) autoFindStep();
+    return;
+  }
   const corners = viewport.corners;
   if (!isConvexQuad(corners) || minSideLength(corners) < 60) {
     setCalStatus('The markers need to form a four-sided shape around the board.', 'warn');
@@ -267,7 +355,10 @@ function calibrationTick(features) {
   app.rotation = o.rotation;
   viewport.rotation = o.rotation;
   if (o.looksLikeStart) {
-    setCalStatus(`Starting position found. White is ${SIDE_NAME[o.rotation]} (white line). Use Rotate if that's wrong.`, 'ok');
+    setCalStatus(
+      `Starting position found. White is ${SIDE_NAME[o.rotation]} (white line). Use Rotate if that's wrong.${app.cornerNote}`,
+      app.cornerNote ? 'warn' : 'ok',
+    );
   } else {
     setCalStatus(
       "Can't see a clear starting position yet. Check the markers are on the board's corners, the lighting is even, and all 32 pieces are set up.",
@@ -283,12 +374,7 @@ $('btn-cal-rotate').addEventListener('click', () => {
   setCalStatus(`White is now ${SIDE_NAME[app.rotation]} (white line).`, 'ok');
 });
 
-$('btn-cal-snap').addEventListener('click', () => {
-  if (app.source?.trueCorners) {
-    applyCorners(app.source.trueCorners());
-    if (!app.resuming && !app.recalibrating) app.manualRotation = false;
-  }
-});
+$('btn-cal-find').addEventListener('click', () => startAutoFind({ manual: true }));
 
 $('btn-cal-done').addEventListener('click', finishCalibration);
 
@@ -319,6 +405,14 @@ async function finishCalibration() {
       setCalStatus("That saved game couldn't be loaded.", 'warn');
       return;
     }
+  } else if (app.settings.opponent === 'person') {
+    app.speaker.say('New game. White to move.');
+    app.game.start({
+      opponent: 'person',
+      whiteName: app.settings.whiteName,
+      blackName: app.settings.blackName,
+      announceOwnMoves: app.settings.announceOwnMoves,
+    });
   } else {
     let color = app.settings.playAs;
     if (color === 'random') color = Math.random() < 0.5 ? 'w' : 'b';
@@ -395,6 +489,7 @@ function renderGame() {
   if (s.phase !== 'human' && s.phase !== 'execute') hideCandidates();
   $('btn-undo').disabled = s.phase === 'over' || (!s.history.length && !s.pending);
   $('btn-resign').disabled = s.phase === 'over';
+  $('btn-resign').textContent = g.vsComputer ? 'Resign' : 'End game';
 }
 
 // What the camera saw ------------------------------------------------------
@@ -516,7 +611,22 @@ $('btn-debug').addEventListener('click', () => {
 });
 
 $('btn-resign').addEventListener('click', () => {
-  if (app.game && app.game.phase !== 'over' && confirm('Resign this game?')) app.game.resign();
+  const g = app.game;
+  if (!g || g.phase === 'over') return;
+  if (g.vsComputer) {
+    if (confirm('Resign this game?')) g.resign();
+    return;
+  }
+  const dlg = $('dlg-end');
+  dlg.querySelectorAll('button').forEach(
+    (b) =>
+      (b.onclick = () => {
+        dlg.close();
+        if (b.dataset.end === 'draw') g.agreeDraw();
+        else if (b.dataset.end === 'w' || b.dataset.end === 'b') g.resign(b.dataset.end);
+      }),
+  );
+  dlg.showModal();
 });
 
 $('btn-enter').addEventListener('click', () => setEnterMode(!app.enterMode));
@@ -639,6 +749,7 @@ function tick() {
   if (document.hidden || !app.source) return;
   const img = app.source.grab();
   if (!img) return;
+  app.lastImage = img;
   if (app.source.sizeChanged) {
     app.source.sizeChanged = false;
     viewport.layout();

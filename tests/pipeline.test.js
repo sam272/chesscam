@@ -131,3 +131,18 @@ test('a hand passing over without moving anything changes nothing', () => {
   const d = recognise(new Chess(), settled, env.sim.trueRotation());
   eq(d.status, 'none', `max=${settled.max.toFixed(1)}`);
 });
+
+test('two players: back-to-back moves are recognised from pixels', () => {
+  const env = setup(80);
+  const rot = env.sim.trueRotation();
+  for (let i = 0; i < VISION.stableFrames + 1; i++) frame(env);
+  env.tracker.setReference(env.tracker.latest);
+  const chess = new Chess();
+  // White plays e4 and Black answers e5 before the board goes still.
+  const settled = physicalMove(env, [['e2', 'e4'], ['e7', 'e5']]);
+  const change = cellsToSquares(settled.change, rot);
+  const followUps = (m) => new Chess(m.after).moves({ verbose: true });
+  const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true }), followUps), change, MATCH);
+  const d = decide({ ranked, maxZ: settled.max, changedCount: settled.changedCount }, MATCH, VISION);
+  eq(`${d.status} ${d.best?.key}`, 'confident e2e4 e7e5');
+});

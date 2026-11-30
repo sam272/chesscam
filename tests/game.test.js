@@ -94,3 +94,62 @@ test('checkmate ends the game and records the result', async () => {
   eq(game.result, '1-0');
   eq(currentGame.load(), null);
 });
+
+// -------------------------------------------------------------- two players
+
+test('two players: both sides are read from the board and named in the PGN', async () => {
+  const { engine, speaker, said } = fakes([]);
+  engine.bestMove = async () => {
+    throw new Error('the engine must not be used in a two-player game');
+  };
+  const game = new Game({ engine, speaker });
+  game.start({ opponent: 'person', whiteName: 'Ana', blackName: '', announceOwnMoves: true });
+  eq(game.phase, 'human');
+  eq((await game.onBoardSettled(seen('e2', 'e4'))).status, 'accepted');
+  eq(game.phase, 'human');
+  eq(game.chess.turn(), 'b');
+  eq((await game.onBoardSettled(seen('c7', 'c5'))).status, 'accepted');
+  eq(game.chess.history(), ['e4', 'c5']);
+  assert(said.some((t) => t.includes('C 7 to C 5')), 'moves are read aloud');
+  const headers = game.chess.getHeaders();
+  eq([headers.White, headers.Black], ['Ana', 'Black']);
+  game.resign('b');
+  eq(game.result, '1-0');
+});
+
+test('two players: two quick moves before the board went still are both recorded', async () => {
+  const { engine, speaker } = fakes([]);
+  const game = new Game({ engine, speaker });
+  game.start({ opponent: 'person', announceOwnMoves: false });
+  const r = await game.onBoardSettled(seen('d2', 'd4', 'g8', 'f6'));
+  eq(r.status, 'accepted');
+  eq(game.chess.history(), ['d4', 'Nf6']);
+  game.agreeDraw();
+  eq(game.result, '1/2-1/2');
+});
+
+test('two players: undo takes back just the last move', async () => {
+  const { engine, speaker } = fakes([]);
+  const game = new Game({ engine, speaker });
+  game.start({ opponent: 'person', announceOwnMoves: false });
+  await game.onBoardSettled(seen('e2', 'e4'));
+  await game.onBoardSettled(seen('e7', 'e5'));
+  game.undo();
+  eq(game.chess.history(), ['e4']);
+  game.finishSync();
+  eq(game.phase, 'human');
+  eq(game.chess.turn(), 'b');
+  game.agreeDraw();
+});
+
+test('two players: checkmate names the winner', async () => {
+  const { engine, speaker, said } = fakes([]);
+  const game = new Game({ engine, speaker });
+  game.start({ opponent: 'person', whiteName: 'Ana', blackName: 'Ben', announceOwnMoves: false });
+  await game.onBoardSettled(seen('f2', 'f3'));
+  await game.onBoardSettled(seen('e7', 'e5'));
+  await game.onBoardSettled(seen('g2', 'g4'));
+  await game.onBoardSettled(seen('d8', 'h4'));
+  eq(game.result, '0-1');
+  assert(said.includes('Checkmate. Black (Ben) wins.'), said.join(' | '));
+});

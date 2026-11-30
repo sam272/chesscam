@@ -2,8 +2,11 @@
 // plays, and the PGN record. It knows nothing about the screen; it fires
 // events that the UI listens to.
 //
+// Two kinds of game: against the computer (opponent 'computer') or two people
+// at the board (opponent 'person'), where the app only watches and records.
+//
 // Phases:
-//   'human'     waiting for the player's move on the physical board
+//   'human'     waiting for a person's move on the physical board
 //   'thinking'  the computer is choosing a move
 //   'execute'   the computer's move was announced; waiting for the player to
 //               make it on the physical board
@@ -31,6 +34,7 @@ export class Game extends EventTarget {
     this.speaker = speaker;
     this.chess = new Chess();
     this.phase = 'over';
+    this.opponent = 'computer'; // or 'person'
     this.playerColor = 'w';
     this.level = 3;
     this.announceOwnMoves = true;
@@ -44,22 +48,33 @@ export class Game extends EventTarget {
 
   // ------------------------------------------------------------------ setup
 
-  start({ playerColor, level, announceOwnMoves }) {
+  /**
+   * opponent 'computer': playerColor and level say who the person plays and
+   * how strong the computer is. opponent 'person': whiteName / blackName
+   * (optional) go into the game record.
+   */
+  start({ opponent = 'computer', playerColor = 'w', level = 3, announceOwnMoves, whiteName, blackName }) {
     this.chess = new Chess();
-    this.playerColor = playerColor;
+    this.opponent = opponent;
+    this.playerColor = opponent === 'person' ? 'w' : playerColor;
     this.level = level;
     this.announceOwnMoves = announceOwnMoves;
     this.pending = null;
     this.result = null;
     this.startedAt = new Date().toISOString();
     this.id = `g${Date.now()}`;
-    const engineName = `Stockfish (level ${level + 1}, ${LEVELS[level].label})`;
     this.chess.setHeader('Event', 'Casual game');
     this.chess.setHeader('Site', `${APP_NAME} over-the-board`);
     this.chess.setHeader('Date', pgnDate(new Date()));
-    this.chess.setHeader('White', playerColor === 'w' ? 'Player' : engineName);
-    this.chess.setHeader('Black', playerColor === 'b' ? 'Player' : engineName);
-    Promise.resolve(this.engine.newGame()).catch((err) => console.warn(err));
+    if (opponent === 'person') {
+      this.chess.setHeader('White', whiteName?.trim() || 'White');
+      this.chess.setHeader('Black', blackName?.trim() || 'Black');
+    } else {
+      const engineName = `Stockfish (level ${level + 1}, ${LEVELS[level].label})`;
+      this.chess.setHeader('White', playerColor === 'w' ? 'Player' : engineName);
+      this.chess.setHeader('Black', playerColor === 'b' ? 'Player' : engineName);
+      Promise.resolve(this.engine.newGame()).catch((err) => console.warn(err));
+    }
     this.save();
     this.nextTurn();
   }
@@ -74,6 +89,7 @@ export class Game extends EventTarget {
     }
     this.id = saved.id;
     this.startedAt = saved.startedAt;
+    this.opponent = saved.opponent || 'computer';
     this.playerColor = saved.playerColor;
     this.level = saved.level;
     this.announceOwnMoves = announceOwnMoves;
@@ -97,8 +113,19 @@ export class Game extends EventTarget {
 
   // ------------------------------------------------------------- accessors
 
+  get vsComputer() {
+    return this.opponent !== 'person';
+  }
+
   get computerColor() {
-    return this.playerColor === 'w' ? 'b' : 'w';
+    return this.vsComputer ? (this.playerColor === 'w' ? 'b' : 'w') : null;
+  }
+
+  /** "White", or "White (Alex)" when the players gave names. */
+  sideLabel(color) {
+    const side = color === 'w' ? 'White' : 'Black';
+    const name = this.chess.getHeaders()[side];
+    return !this.vsComputer && name && name !== side ? `${side} (${name})` : side;
   }
 
   /** Is the camera expected to be watching for a move right now? */
@@ -109,6 +136,7 @@ export class Game extends EventTarget {
   snapshot() {
     return {
       phase: this.phase,
+      opponent: this.opponent,
       fen: this.chess.fen(),
       history: this.chess.history({ verbose: true }),
       pending: this.pending,
@@ -132,7 +160,10 @@ export class Game extends EventTarget {
 
   nextTurn() {
     if (this.checkGameOver()) return;
-    if (this.chess.turn() === this.playerColor) {
+    if (!this.vsComputer) {
+      this.setPhase('human');
+      this.status(`${this.sideLabel(this.chess.turn())} to move`);
+    } else if (this.chess.turn() === this.playerColor) {
       this.setPhase('human');
       this.status('Your move');
     } else {
@@ -198,6 +229,10 @@ export class Game extends EventTarget {
       const promo = this.pending.promotion || '';
       legal = legal.filter((m) => moveKey(m) !== expectedKey || (m.promotion || '') === promo);
       followUps = (m) => (moveKey(m) === expectedKey ? new Chess(m.after).moves({ verbose: true }) : []);
+    } else if (!this.vsComputer) {
+      // Two people can move one after the other before the board goes still,
+      // so also consider every move followed by every reply.
+      followUps = (m) => new Chess(m.after).moves({ verbose: true });
     }
     const candidates = buildCandidates(fen, legal, followUps);
     const ranked = rankCandidates(candidates, change, MATCH);
@@ -234,15 +269,18 @@ export class Game extends EventTarget {
       moves = await this.askPromotion(group.options);
       if (!moves) return false;
     }
+    const spoken = [];
     for (const m of moves) {
       if (this.pending && moveKey(m) === moveKey(this.pending) && this.chess.turn() === this.computerColor) {
         this.chess.move(this.pending.san);
         this.pending = null;
       } else {
-        this.chess.move({ from: m.from, to: m.to, promotion: m.promotion });
-        if (this.announceOwnMoves && moves.length === 1) this.speaker.say(describeMove(m).spoken);
+        const played = this.chess.move({ from: m.from, to: m.to, promotion: m.promotion });
+        // Against the computer, only read back a lone move by the player.
+        if (this.announceOwnMoves && (!this.vsComputer || moves.length === 1)) spoken.push(describeMove(played).spoken);
       }
     }
+    if (spoken.length) this.speaker.say(spoken.join(' '));
     this.lastCandidates = [];
     this.save();
     this.nextTurn();
@@ -292,13 +330,18 @@ export class Game extends EventTarget {
     return true;
   }
 
-  /** Take back the last move by the player (and the computer's reply). */
+  /**
+   * Take back the last move. Against the computer, that's the player's last
+   * move (and the computer's reply); between two people, the last move.
+   */
   undo() {
     if (this.phase === 'thinking') this.engine.stop?.();
     this.thinkToken++;
     if (this.phase === 'over') return false;
     const history = this.chess.history({ verbose: true });
-    if (this.pending) {
+    if (!this.vsComputer) {
+      if (history.length) this.chess.undo();
+    } else if (this.pending) {
       this.pending = null;
       if (history.length) this.chess.undo();
     } else if (this.chess.turn() === this.playerColor) {
@@ -320,11 +363,20 @@ export class Game extends EventTarget {
     this.nextTurn();
   }
 
-  resign() {
+  /** `color` resigns (defaults to the person playing the computer). */
+  resign(color = this.playerColor) {
     if (this.phase === 'over') return;
     this.thinkToken++;
     this.pending = null;
-    this.finish(this.playerColor === 'w' ? '0-1' : '1-0', 'You resigned');
+    const reason = this.vsComputer ? 'You resigned.' : `${this.sideLabel(color)} resigned.`;
+    this.finish(color === 'w' ? '0-1' : '1-0', reason);
+  }
+
+  agreeDraw() {
+    if (this.phase === 'over') return;
+    this.thinkToken++;
+    this.pending = null;
+    this.finish('1/2-1/2', 'Draw agreed.');
   }
 
   // ------------------------------------------------------------ game end
@@ -336,7 +388,8 @@ export class Game extends EventTarget {
     let reason = 'Draw';
     if (c.isCheckmate()) {
       result = c.turn() === 'w' ? '0-1' : '1-0';
-      reason = c.turn() === this.playerColor ? 'Checkmate. The computer wins.' : 'Checkmate. You win!';
+      if (!this.vsComputer) reason = `Checkmate. ${this.sideLabel(c.turn() === 'w' ? 'b' : 'w')} wins.`;
+      else reason = c.turn() === this.playerColor ? 'Checkmate. The computer wins.' : 'Checkmate. You win!';
     } else if (c.isStalemate()) reason = 'Stalemate. Draw.';
     else if (c.isThreefoldRepetition()) reason = 'Draw by threefold repetition.';
     else if (c.isInsufficientMaterial()) reason = 'Draw, insufficient material.';
@@ -375,6 +428,7 @@ export class Game extends EventTarget {
       ...this.meta,
       id: this.id,
       startedAt: this.startedAt,
+      opponent: this.opponent,
       playerColor: this.playerColor,
       level: this.level,
       pgn: this.chess.pgn(),

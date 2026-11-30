@@ -112,6 +112,19 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   cursor: pointer;
 }
 .segmented button + button { border-left: 1px solid var(--border); }
+.segmented + .segmented { margin-top: 8px; }
+
+.names { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.names input {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  min-height: 44px;
+}
+body:not(.mode-person) .vs-person,
+body.mode-person .vs-computer { display: none; }
 .segmented button[aria-checked="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
 
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -321,5 +334,5 @@ button.link {
   padding: 8px;
   background: var(--bg);
 }
-.promo-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.promo-buttons, .end-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .promo-buttons button { font-size: 18px; padding: 16px; }

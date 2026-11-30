@@ -24,6 +24,9 @@ function write(key, value) {
 }
 
 export const DEFAULT_SETTINGS = {
+  opponent: 'computer', // 'computer' | 'person'
+  whiteName: '',
+  blackName: '',
   playAs: 'w', // 'w' | 'b' | 'random'
   level: 3, // index into LEVELS
   announceOwnMoves: true,

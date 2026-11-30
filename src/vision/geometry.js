@@ -74,6 +74,53 @@ export function homographyFromPoints(src, dst) {
   return h ? [...h, 1] : null;
 }
 
+/**
+ * Least-squares homography from four or more point pairs (normalised DLT
+ * with h33 = 1). Used to fit a grid through many detected corners.
+ */
+export function fitHomography(src, dst) {
+  if (src.length < 4) return null;
+  if (src.length === 4) return homographyFromPoints(src, dst);
+  const normalise = (pts) => {
+    const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+    const cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    const d = pts.reduce((a, p) => a + Math.hypot(p[0] - cx, p[1] - cy), 0) / pts.length || 1;
+    const k = Math.SQRT2 / d;
+    return { T: [k, 0, -k * cx, 0, k, -k * cy, 0, 0, 1], pts: pts.map(([x, y]) => [(x - cx) * k, (y - cy) * k]) };
+  };
+  const a = normalise(src);
+  const b = normalise(dst);
+  const AtA = Array.from({ length: 8 }, () => new Array(8).fill(0));
+  const Atb = new Array(8).fill(0);
+  const addRow = (row, rhs) => {
+    for (let r = 0; r < 8; r++) {
+      Atb[r] += row[r] * rhs;
+      for (let c = 0; c < 8; c++) AtA[r][c] += row[r] * row[c];
+    }
+  };
+  for (let i = 0; i < a.pts.length; i++) {
+    const [x, y] = a.pts[i];
+    const [u, v] = b.pts[i];
+    addRow([x, y, 1, 0, 0, 0, -u * x, -u * y], u);
+    addRow([0, 0, 0, x, y, 1, -v * x, -v * y], v);
+  }
+  const h = solveLinear(AtA, Atb);
+  if (!h) return null;
+  const Tb = invertHomography(b.T);
+  const H = multiply3x3(multiply3x3(Tb, [...h, 1]), a.T);
+  return H.map((v) => v / H[8]);
+}
+
+export function multiply3x3(A, B) {
+  const out = new Array(9);
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      out[r * 3 + c] = A[r * 3] * B[c] + A[r * 3 + 1] * B[3 + c] + A[r * 3 + 2] * B[6 + c];
+    }
+  }
+  return out;
+}
+
 export function applyHomography(H, x, y) {
   const w = H[6] * x + H[7] * y + H[8];
   return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w];

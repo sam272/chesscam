@@ -1,6 +1,6 @@
 // Offline support. Network first (so updates arrive right away when online),
 // falling back to the cached copy when offline. Bump VERSION to clear old caches.
-const VERSION = 'chesscam-v1';
+const VERSION = 'chesscam-v2';
 
 const CORE = [
   './',
@@ -20,6 +20,7 @@ const CORE = [
   'src/sources/simulator.js',
   'src/ui/boardView.js',
   'src/ui/viewport.js',
+  'src/vision/boardFinder.js',
   'src/vision/diff.js',
   'src/vision/geometry.js',
   'src/vision/matcher.js',
