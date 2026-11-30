@@ -50,7 +50,9 @@ the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
    pieces back in the starting position: a new game starts by itself.
 
 If the app can't tell which move was played, it offers the likely options
-to tap. **Enter move** lets you tap a move in on the screen, **Undo** takes
+to tap; **None of these** lets you tap the move in on the on-screen board.
+If a piece of the side whose turn it *isn't* moves, it says so and asks for
+it to be put back. **Enter move** lets you tap a move in on the screen, **Undo** takes
 back your last move, and **Debug view** shows which squares the camera
 thinks changed.
 
@@ -78,6 +80,12 @@ and paste it, with the repo name, under *Upload automatically*. The token
 stays on the phone, and moves are deleted from the phone once uploaded.
 Each move becomes `cases/<date>/<id>/before.jpg`, `after.jpg` and
 `case.json` in the repo.
+
+To look at them: `tools/pull_tuning.sh` pulls the cases into `tuning-data/`
+(ignored by git, so the photos never end up in this public repo), and
+<http://localhost:8000/tests/cases.html> shows each one with the board grid
+and what the phone measured, and re-runs the current detection on the
+photos, so changes can be checked against real games.
 
 ## How it works
 

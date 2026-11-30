@@ -24,6 +24,19 @@
 import { SQUARES, squareIndex } from './geometry.js';
 
 const CENTRE = ['d4', 'e5', 'd5', 'e4'];
+
+/** NEIGHBOURS[i] = the up-to-8 squares touching square i (a1 = 0). */
+const NEIGHBOURS = Array.from({ length: 64 }, (_, i) => {
+  const out = [];
+  for (let df = -1; df <= 1; df++) {
+    for (let dr = -1; dr <= 1; dr++) {
+      const f = (i % 8) + df;
+      const r = Math.floor(i / 8) + dr;
+      if ((df || dr) && f >= 0 && f < 8 && r >= 0 && r < 8) out.push(r * 8 + f);
+    }
+  }
+  return out;
+});
 const isLight = (sq) => (sq.charCodeAt(0) - 97 + Number(sq[1]) - 1) % 2 === 1;
 
 /**
@@ -158,9 +171,24 @@ export function rankCandidates(candidates, change, cfg, spill = null, pillar = n
     const otherSum = total - inside - spillSum - sideSum;
     const cost =
       g.squares.length - inside + cfg.spillWeight * spillSum + cfg.sideWeight * sideSum + cfg.outsideWeight * otherSum;
-    const other = strongest.find((i) => !own.has(i) && !behind.has(i) && !beside.has(i));
+    // Squares right next to the move's squares: a piece set down off-centre
+    // (or nudged by the hand) can show there. They still count in the cost,
+    // but only a near-total change there blocks a confident answer.
+    const near = new Set();
+    for (const s of g.squares) {
+      for (const n of NEIGHBOURS[s]) if (!own.has(n) && !behind.has(n) && !beside.has(n)) near.add(n);
+    }
+    const other = strongest.find((i) => !own.has(i) && !behind.has(i) && !beside.has(i) && !near.has(i));
+    const nearest = strongest.find((i) => near.has(i));
     const pill = g.squares.map((sq) => (pillar ? pillar[SQUARES[sq]] || 0 : 0));
-    return { ...g, cost, minC, maxOther: other === undefined ? 0 : c[other], pill };
+    return {
+      ...g,
+      cost,
+      minC,
+      maxOther: other === undefined ? 0 : c[other],
+      maxNear: nearest === undefined ? 0 : c[nearest],
+      pill,
+    };
   });
   ranked.sort((a, b) => a.cost - b.cost || a.plies - b.plies);
   return ranked;
@@ -212,7 +240,8 @@ export function decide({ ranked, maxChange, changedCount }, cfg, visionCfg, expe
       winner.cost <= (clear ? cfg.maxCostClear : cfg.maxCost) &&
       margin >= cfg.minMargin &&
       winner.minC >= (clear ? cfg.minSquareChangeClear : cfg.minSquareChange) &&
-      winner.maxOther <= cfg.maxUnexplained
+      winner.maxOther <= cfg.maxUnexplained &&
+      (winner.maxNear ?? 0) <= cfg.maxUnexplainedNear
     );
   };
   const rival = rivalOf(best);
@@ -237,7 +266,8 @@ export function decide({ ranked, maxChange, changedCount }, cfg, visionCfg, expe
         winner.cost <= cfg.maxCost &&
         rest >= cfg.minMargin &&
         winner.minC >= cfg.minSquareChange &&
-        winner.maxOther <= cfg.maxUnexplained
+        winner.maxOther <= cfg.maxUnexplained &&
+        (winner.maxNear ?? 0) <= cfg.maxUnexplainedNear
       ) {
         return { status: 'confident', best: winner, candidates: top };
       }

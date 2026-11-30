@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KnightVision tuning cases</title>
+  <style>
+    body { font: 13px/1.45 system-ui, sans-serif; margin: 16px; background: #f4f1ea; color: #1d1f1c; }
+    .case { background: #fff; border: 1px solid #d9d4c8; border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+    .case h2 { font-size: 15px; margin: 0 0 6px; }
+    .photos { display: flex; gap: 8px; flex-wrap: wrap; }
+    canvas { max-width: min(46vw, 480px); height: auto; border-radius: 6px; }
+    .ok { color: #17682f; font-weight: 600; }
+    .bad { color: #b3261e; font-weight: 600; }
+    code { background: #f0ede6; padding: 1px 4px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Tuning cases</h1>
+  <p>Cases from <code>tuning-data/</code> (run <code>tools/pull_tuning.sh</code>). Grid and red shading show what the
+    phone measured; "replay" re-runs the current detection code on the two photos.</p>
+  <div id="summary"></div>
+  <div id="cases"></div>
+  <script type="module" src="cases.js"></script>
+</body>
+</html>

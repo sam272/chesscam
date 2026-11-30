@@ -601,7 +601,10 @@ function renderGame() {
   $('execute-banner').hidden = s.phase !== 'execute';
   // Choices belong to one position and phase; drop them once either moves on.
   if ((s.phase !== 'human' && s.phase !== 'execute') || (app.candidates && app.candidates.fen !== s.fen)) {
-    if (app.candidates && app.candidates.fen !== s.fen) resolveTuning({ how: 'moved-on', move: s.history.at(-1)?.lan });
+    // (An undone-move case waits for the move that's actually played next.)
+    if (app.candidates && app.candidates.fen !== s.fen && app.tuningCaseKind === 'unsure') {
+      resolveTuning({ how: 'moved-on', move: s.history.at(-1)?.lan });
+    }
     hideCandidates();
   }
   $('btn-undo').disabled = s.phase === 'over' || (!s.history.length && !s.pending);
@@ -704,6 +707,10 @@ async function handleSettled(detail) {
       if (detail.maxChange < 0.2) setReference(detail.features);
       if (app.candidates) resolveTuning({ how: 'put-back' });
       hideCandidates();
+    } else if (res.status === 'out-of-turn') {
+      // The game has already said whose turn it is and asked for the piece back.
+      if (app.candidates) resolveTuning({ how: 'out-of-turn', move: res.move.from + res.move.to });
+      hideCandidates();
     } else if (res.status === 'uncertain' || res.status === 'busy') {
       // Look again a moment later (more frames averaged, exposure settled)
       // before asking.
@@ -776,14 +783,19 @@ function showCandidates(candidates, detail = null) {
   none.addEventListener('click', () => {
     resolveTuning({ how: 'none-of-these' });
     hideCandidates();
-    setStatus('Put the pieces back to match the screen and try again, or use Enter move.', 'warn');
+    // Let the player show which move it was on the on-screen board.
+    setEnterMode(true);
+    setStatus('Tap the piece that moved on the board below, then where it went. Or put the pieces back.', 'action');
   });
   box.appendChild(none);
   app.candidates = { key, fen };
   $('candidates').hidden = false;
   if (!shown) {
     app.speaker.say("I'm not sure which move that was.");
-    if (tuning.enabled) app.tuningCase = tuning.record('unsure', tuningContext({ detail, candidates, fen }));
+    if (tuning.enabled) {
+      app.tuningCase = tuning.record('unsure', tuningContext({ detail, candidates, fen }));
+      app.tuningCaseKind = 'unsure';
+    }
   }
 }
 
@@ -803,6 +815,7 @@ $('btn-repeat').addEventListener('click', () => app.game?.repeatAnnouncement());
 $('btn-undo').addEventListener('click', () => {
   setEnterMode(false);
   const last = app.lastCameraMove;
+  if (app.tuningCase) resolveTuning({ how: 'undo-pressed' });
   if (tuning.enabled && last && app.game && last.plies === app.game.chess.history().length) {
     // The camera read this move and the player took it back: probably a
     // misread. Whatever is played next from there tells us the real move.
@@ -810,6 +823,7 @@ $('btn-undo').addEventListener('click', () => {
       'undone',
       tuningContext({ detail: last.detail, candidates: last.candidates, fen: last.fen, accepted: last.accepted, before: last.before, after: last.after }),
     );
+    app.tuningCaseKind = 'undone';
   }
   app.lastCameraMove = null;
   app.game?.undo();
@@ -873,20 +887,50 @@ function setEnterMode(on) {
 
 async function onBoardTap(sq) {
   const g = app.game;
-  if (!app.enterMode || !g || (g.phase !== 'human' && g.phase !== 'execute')) return;
-  if (!app.selected) {
+  if (!g) return;
+  if (!app.enterMode) {
+    if (g.watching) setStatus('To put a move in by hand, tap Enter move first.', 'info');
+    return;
+  }
+  if (g.phase !== 'human' && g.phase !== 'execute') return;
+  const turn = g.chess.turn();
+  const whose = g.vsComputer ? (turn === g.playerColor ? 'your' : "the computer's") : `${g.sideLabel(turn)}'s`;
+  // Select (or switch to) one of the moving side's pieces.
+  const trySelect = () => {
+    const piece = g.chess.get(sq);
+    if (!piece) {
+      setStatus('Tap the piece that moved first.', 'action');
+      return false;
+    }
+    if (piece.color !== turn) {
+      setStatus(`It's ${whose} turn: tap one of those pieces. (Use Undo if a move went wrong.)`, 'warn');
+      return false;
+    }
+    if (g.phase === 'execute' && sq !== g.pending.from) {
+      setStatus(`Tap the computer's piece on ${g.pending.from}.`, 'warn');
+      return false;
+    }
     const moves = g.chess.moves({ square: sq, verbose: true });
-    if (!moves.length) return;
-    if (g.phase === 'execute' && sq !== g.pending.from) return;
+    if (!moves.length) {
+      setStatus('That piece has no legal moves.', 'warn');
+      return false;
+    }
     app.selected = sq;
     app.targets = [...new Set(moves.map((m) => m.to))];
+    setStatus('Now tap the square it went to.', 'action');
     renderGame();
+    return true;
+  };
+  if (!app.selected) {
+    trySelect();
     return;
   }
   const from = app.selected;
   if (sq === from || !app.targets.includes(sq)) {
     app.selected = null;
     app.targets = [];
+    if (sq !== from) trySelect();
+    else setStatus('Tap the piece that moved, then where it went.', 'action');
     renderGame();
     return;
   }

@@ -64,8 +64,11 @@ export const MATCH = {
   // When two moves tie, the one whose own squares changed more where pieces
   // stand up in the picture wins, if it leads by this much (0..1).
   pillarLead: 0.35,
-  // ...and no square it can't explain (other than overlap) changed more than this.
+  // ...and no square it can't explain (other than overlap) changed more than this
   maxUnexplained: 0.6,
+  // (or this much, for a square right next to the move: a piece set down
+  // off-centre shows there)
+  maxUnexplainedNear: 0.85,
   // When we know which move to expect (the computer's), be more lenient.
   maxCostExpected: 1.7,
   expectedSlack: 0.4,

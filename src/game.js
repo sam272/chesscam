@@ -263,14 +263,30 @@ export class Game extends EventTarget {
       this.cancelResult({ quiet: true });
     }
 
-    if (decision.status === 'none') return { status: 'none', accepted: false };
+    if (decision.status === 'none') {
+      // Pieces put back after a move out of turn: back to the normal prompt.
+      if (this.lastOutOfTurn) {
+        this.lastOutOfTurn = null;
+        this.restoreStatus();
+      }
+      return { status: 'none', accepted: false };
+    }
     if (decision.status === 'busy') {
       this.status('Lots of the board looks different. Hand in the way, or did the camera move?', 'warn');
       return { status: 'busy', accepted: false };
     }
     if (decision.status === 'uncertain') {
+      // Did the side that ISN'T to move just move? (Two people playing, or
+      // the player moving again before making the computer's move.)
+      const wrong = this.outOfTurn(fen, { change, maxChange, changedCount, spill, pillar });
+      if (wrong) {
+        this.announceOutOfTurn(wrong);
+        return { status: 'out-of-turn', accepted: false, move: wrong };
+      }
+      this.lastOutOfTurn = null;
       return { status: 'uncertain', accepted: false, candidates: decision.candidates };
     }
+    this.lastOutOfTurn = null;
 
     if (signal) {
       this.proposeResult(signal);
@@ -336,6 +352,52 @@ export class Game extends EventTarget {
 
   choosePromotion(piece) {
     this.promotionChoice?.resolve(piece);
+  }
+
+  /** The usual prompt for the current phase. */
+  restoreStatus() {
+    if (this.phase === 'execute' && this.pending) {
+      this.status(`Play for the computer: ${describeMove(this.pending, { instructions: true }).text}`, 'action');
+    } else if (this.phase === 'human') {
+      this.status(this.vsComputer ? 'Your move' : `${this.sideLabel(this.chess.turn())} to move`);
+    }
+  }
+
+  // ------------------------------------------------ moves out of turn
+
+  /** The move by the side NOT to move that clearly explains the board, if any. */
+  outOfTurn(fen, { change, maxChange, changedCount, spill, pillar }) {
+    const parts = fen.split(' ');
+    parts[1] = parts[1] === 'w' ? 'b' : 'w';
+    parts[3] = '-';
+    let flipped;
+    try {
+      flipped = new Chess(parts.join(' '));
+    } catch {
+      return null; // e.g. the other side would be "in check" with nobody to move
+    }
+    const ranked = rankCandidates(buildCandidates(flipped.fen(), flipped.moves({ verbose: true })), change, MATCH, spill, pillar);
+    const d = decide({ ranked, maxChange, changedCount }, MATCH, VISION);
+    return d.status === 'confident' && d.best.options.length ? d.best.options[0][0] : null;
+  }
+
+  announceOutOfTurn(move) {
+    const turn = this.chess.turn();
+    const key = `${this.chess.fen()} ${move.from}${move.to}`;
+    const mover = this.sideLabel(move.color);
+    const words = describeMove(move);
+    if (this.phase === 'execute' && this.pending) {
+      const pending = describeMove(this.pending, { instructions: true });
+      this.status(`Make the computer's move first: ${pending.text}. Put your ${words.text.toLowerCase()} back.`, 'warn');
+      if (this.lastOutOfTurn !== key) this.speaker.say(`Please put that back and make my move first. ${pending.spoken}`);
+    } else {
+      const whose = this.vsComputer ? 'your' : `${this.sideLabel(turn)}'s`;
+      this.status(`It's ${whose} turn, but ${mover} moved (${words.text}). Put it back first.`, 'warn');
+      if (this.lastOutOfTurn !== key) {
+        this.speaker.say(`It's ${this.vsComputer ? 'your' : (turn === 'w' ? 'White' : 'Black') + "'s"} turn. ${words.spoken.replace(/\.$/, '')} was ${mover}'s move. Please put it back.`);
+      }
+    }
+    this.lastOutOfTurn = key;
   }
 
   // ------------------------------------------ result set on the board

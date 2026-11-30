@@ -1,6 +1,6 @@
 // Offline support. Network first (so updates arrive right away when online),
 // falling back to the cached copy when offline. Bump VERSION to clear old caches.
-const VERSION = 'knightvision-v2';
+const VERSION = 'knightvision-v3';
 
 const CORE = [
   './',

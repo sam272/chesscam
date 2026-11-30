@@ -198,3 +198,16 @@ test('signals do not interfere with ordinary moves', () => {
     eq(`${d.status} ${d.best?.key}`, `confident ${key}`);
   }
 });
+
+// From a real game (tuning case): Nc3 set down slightly off-centre, so b3
+// (right next to c3) changed 0.7. Used to block a confident read.
+test('a piece set down off-centre still reads (real Nc3 case)', () => {
+  const fen = 'rnbqkbnr/p1pppppp/8/1p6/3P4/8/PPP1PPPP/RNBQKBNR w KQkq b6 0 2';
+  const d = decideFor(new Chess(fen), changes({ b1: 1, c3: 1, b3: 0.7, c2: 0.08 }));
+  eq(`${d.status} ${d.best?.key}`, 'confident b1c3');
+});
+
+test('a full change two squares away still blocks a confident read', () => {
+  const d = decideFor(new Chess(), changes({ g1: 1, f3: 1, c6: 0.9 }));
+  assert(d.status !== 'confident', `accepted ${d.best?.key} despite c6 changing`);
+});

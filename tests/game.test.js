@@ -200,3 +200,39 @@ test('against the computer: a draw signal while its move is pending', async () =
   game.confirmResult();
   eq(game.result, '1/2-1/2');
 });
+
+// ------------------------------------------------------ moves out of turn
+
+test('two players: a move by the side not to move is announced, not offered', async () => {
+  const { engine, speaker, said } = fakes([]);
+  const game = new Game({ engine, speaker });
+  game.start({ opponent: 'person', announceOwnMoves: false });
+  await game.onBoardSettled(seen('d2', 'd4'));
+  await game.onBoardSettled(seen('d7', 'd5'));
+  // White to move, but Black plays b7-b6 (from a real game).
+  const r = await game.onBoardSettled(seen('b7', 'b6'));
+  eq(r.status, 'out-of-turn');
+  eq(r.move.san, 'b6');
+  eq(game.chess.history(), ['d4', 'd5']);
+  assert(said.some((t) => t.includes("White's turn") && t.includes('put it back')), said.join(' | '));
+  // Putting the pawn back restores the normal prompt.
+  let lastStatus = '';
+  game.addEventListener('status', (e) => (lastStatus = e.detail.text));
+  await game.onBoardSettled({ ...seen(), maxChange: 0.1 });
+  eq(lastStatus, 'White to move');
+  game.agreeDraw();
+});
+
+test('against the computer: moving again before making its move is caught', async () => {
+  const { engine, speaker, said } = fakes(['e7e5']);
+  const game = new Game({ engine, speaker });
+  game.start({ playerColor: 'w', level: 2, announceOwnMoves: false });
+  await game.onBoardSettled(seen('e2', 'e4'));
+  await tick();
+  eq(game.phase, 'execute');
+  const r = await game.onBoardSettled(seen('g1', 'f3'));
+  eq(r.status, 'out-of-turn');
+  assert(said.some((t) => t.includes('make my move first')), said.join(' | '));
+  eq(game.phase, 'execute');
+  game.resign();
+});

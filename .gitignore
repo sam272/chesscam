@@ -1,2 +1,5 @@
 .DS_Store
 *.log
+
+# Tuning photos pulled from the private tuning repo (never commit: they show the room)
+tuning-data/
