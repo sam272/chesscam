@@ -85,7 +85,12 @@ To look at them: `tools/pull_tuning.sh` pulls the cases into `tuning-data/`
 (ignored by git, so the photos never end up in this public repo), and
 <http://localhost:8000/tests/cases.html> shows each one with the board grid
 and what the phone measured, and re-runs the current detection on the
-photos, so changes can be checked against real games.
+photos, so changes can be checked against real games. `scoreCases()` in its
+console counts how many moves with a known real move are read right, asked
+about or read wrong (optionally with some `MATCH` settings changed, e.g.
+`scoreCases({ extraPlyCost: 1 })`). The numbers the camera measured for
+those moves (no photos) are kept in `tests/realCases.js` and checked by the
+test suite, so a change that misreads a real move fails the tests.
 
 ## How it works
 
@@ -127,7 +132,13 @@ changed*:
    square is hidden behind the pieces in front. If the app isn't sure, it
    looks again twice (more frames, exposure settled) and only then asks. Between two
    people it also considers pairs of moves, in case the second player moved
-   before the board went still. Kings moved onto the centre squares are
+   before the board went still; a pair has to fit clearly better than the
+   single move, because in real games stray changes next to a capture
+   (shadows, a piece set down off-centre) were otherwise "explained" as a
+   reply. A single move that clearly leads, with every leftover change right
+   next to it and nothing changed elsewhere, is accepted. A piece that moved
+   toward the camera and now hides the square it left counts as evidence for
+   both squares. Kings moved onto the centre squares are
    checked too, as a result signal; two kings next to each other can't
    happen in a real game, so it can't be mistaken for a move.
 
@@ -180,6 +191,8 @@ pieces on light squares), the hardest case; pieces are tournament
 proportions (king about 1.75 squares tall). `SIDE_VIEW` in `tests/bench.js`
 is the recommended setup (side view, ~50°, portrait, 0.5× lens, wooden set),
 and `KNIGHT_GAMES` covers knight development from the starting position.
+`twoPlayer: true` also considers pairs of moves, as in a game between two
+people.
 
 The camera needs HTTPS, so to try it on a phone, push to `main` and use the
 GitHub Pages site.

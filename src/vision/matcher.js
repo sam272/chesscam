@@ -150,8 +150,13 @@ export function rankCandidates(candidates, change, cfg, spill = null, pillar = n
     let minC = 1;
     const own = new Set(g.squares);
     for (const s of g.squares) {
-      inside += c[s];
-      if (c[s] < minC) minC = c[s];
+      // A piece that moved toward the camera now stands in front of the
+      // square it left and hides it; what changed on its new square is the
+      // evidence for both.
+      let e = c[s];
+      if (spill) for (const t of g.squares) if (t !== s && spill[t][0] === s) e = Math.max(e, 0.8 * c[t]);
+      inside += Math.min(e, 1);
+      if (e < minC) minC = e;
     }
     let spillSum = 0;
     let sideSum = 0;
@@ -162,15 +167,26 @@ export function rankCandidates(candidates, change, cfg, spill = null, pillar = n
         // Kings and queens are taller, so they overlap more of the picture.
         const sp = g.tall && spill[s].tall ? spill[s].tall : spill[s];
         for (const b of sp) if (!own.has(b)) behind.add(b);
-        for (const b of sp.side || []) if (!own.has(b) && !behind.has(b)) beside.add(b);
+        for (const b of sp.side || []) if (!own.has(b)) beside.add(b);
       }
       for (const b of beside) if (behind.has(b)) beside.delete(b);
       for (const b of behind) spillSum += c[b];
       for (const b of beside) sideSum += c[b];
     }
-    const otherSum = total - inside - spillSum - sideSum;
+    let insideFloor = 0;
+    for (const s of g.squares) insideFloor += c[s];
+    const otherSum = Math.max(0, total - insideFloor - spillSum - sideSum);
     const cost =
-      g.squares.length - inside + cfg.spillWeight * spillSum + cfg.sideWeight * sideSum + cfg.outsideWeight * otherSum;
+      g.squares.length -
+      inside +
+      cfg.spillWeight * spillSum +
+      cfg.sideWeight * sideSum +
+      cfg.outsideWeight * otherSum +
+      // A pair of moves (one player, then the other, before the board went
+      // still) has to clearly beat any single move: in real games extra
+      // changes (shadows, a wide piece) were otherwise "explained" as a
+      // second move.
+      cfg.extraPlyCost * Math.max(0, (g.plies || 1) - 1);
     // Squares right next to the move's squares: a piece set down off-centre
     // (or nudged by the hand) can show there. They still count in the cost,
     // but only a near-total change there blocks a confident answer.
@@ -236,30 +252,45 @@ export function decide({ ranked, maxChange, changedCount }, cfg, visionCfg, expe
   // anywhere close, a faint change and a bit more overlap are fine.
   const accept = (winner, margin) => {
     const clear = margin >= cfg.clearMargin;
-    return (
+    const standard =
       winner.cost <= (clear ? cfg.maxCostClear : cfg.maxCost) &&
       margin >= cfg.minMargin &&
       winner.minC >= (clear ? cfg.minSquareChangeClear : cfg.minSquareChange) &&
       winner.maxOther <= cfg.maxUnexplained &&
-      (winner.maxNear ?? 0) <= cfg.maxUnexplainedNear
-    );
+      (winner.maxNear ?? 0) <= cfg.maxUnexplainedNear;
+    // A single move whose leftover changes are all right next to it
+    // (shadows, overlap, a wide piece), with nothing elsewhere moved: a clear
+    // leader is the move. From real games, where shadows made the right move
+    // look costly. (A move plus a reply always needs the standard test: with
+    // a noisy picture the reply can be made up from scattered changes.)
+    const local =
+      (winner.plies || 1) === 1 &&
+      margin >= cfg.localMargin &&
+      winner.maxOther <= cfg.localMaxOther &&
+      winner.minC >= cfg.minSquareChange &&
+      winner.cost <= cfg.localMaxCost;
+    return standard || local;
   };
   const rival = rivalOf(best);
   const margin = rival ? rival.cost - best.cost : Infinity;
   if (accept(best, margin)) return { status: 'confident', best, candidates: top };
 
-  // Two moves explaining the board about equally well, e.g. a knight from the
+  // Moves explaining the board about equally well, e.g. a knight from the
   // back row versus the pawn in front of it to the same square (seen from
   // behind the other player, the knight's square is hidden and the knight
-  // arriving overlaps the pawn's square). Where a piece stands up in the
-  // picture settles it: the knight leaving shows as its body vanishing.
+  // arriving overlaps the pawn's square), or a queen one square forward
+  // versus diagonally (the square in between is overlapped).
+  // Where a piece stands up in the picture settles it: a piece leaving or
+  // arriving shows as its body vanishing or appearing. The winner must stand
+  // out from every near-tied move this way.
   if (rival && margin < cfg.minMargin) {
     const only = (a, b) => a.pill.filter((_, i) => !b.squares.includes(a.squares[i]));
     const mean = (xs) => (xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : 0);
-    const lead = mean(only(best, rival)) - mean(only(rival, best));
-    if (Math.abs(lead) >= cfg.pillarLead) {
-      const winner = lead > 0 ? best : rival;
-      const next = ranked.find((g) => g !== best && g !== rival && !(winner.minC >= cfg.minSquareChange && covers(winner, g)));
+    const lead = (a, b) => mean(only(a, b)) - mean(only(b, a));
+    const tied = ranked.filter((g) => g === best || (g.cost - best.cost < cfg.minMargin && !(best.minC >= cfg.minSquareChange && covers(best, g))));
+    const winner = tied.find((w) => tied.every((g) => g === w || covers(w, g) || lead(w, g) >= cfg.pillarLead));
+    if (winner) {
+      const next = ranked.find((g) => !tied.includes(g) && !(winner.minC >= cfg.minSquareChange && covers(winner, g)));
       const rest = next ? next.cost - winner.cost : Infinity;
       // Normal (not relaxed) standards, and still clear of any third move.
       if (

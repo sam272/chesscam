@@ -50,6 +50,8 @@ export const MATCH = {
   spillWeight: 0.35,
   // ...or beside that line (a wide piece overlaps them less).
   sideWeight: 0.6,
+  // Extra cost for explaining the board as two moves instead of one.
+  extraPlyCost: 0.8,
   // Accept the best move automatically if its cost is at most this...
   maxCost: 1.3,
   // ...and it beats the runner-up by at least this much...
@@ -69,6 +71,12 @@ export const MATCH = {
   // (or this much, for a square right next to the move: a piece set down
   // off-centre shows there)
   maxUnexplainedNear: 0.85,
+  // A move whose leftover changes are all right next to its own squares
+  // (and nothing else changed more than localMaxOther) is accepted if it leads
+  // by localMargin, at a cost up to localMaxCost.
+  localMargin: 0.7,
+  localMaxOther: 0.3,
+  localMaxCost: 2.5,
   // When we know which move to expect (the computer's), be more lenient.
   maxCostExpected: 1.7,
   expectedSlack: 0.4,

@@ -13,6 +13,29 @@ import { VISION, MATCH } from '../src/config.js';
 
 const BASE = '../tuning-data/';
 
+// What the move really was, for cases where the outcome doesn't say it
+// directly: read off the before/after photos.
+const TRUTH_FROM_PHOTOS = {
+  '2026-11-30T06-41-40-129Z-undone': 'd7d5', // correct read, undone over a turn mix-up
+  '2026-11-30T06-44-15-852Z-undone': 'f7f5', // ditto
+  '2026-11-30T07-05-08-604Z-undone': 'b3b8', // Qxb8 (camera said Qb7 Rxb7)
+  '2026-11-30T07-06-04-': 'c8b7', // correct read (re-read the same afterwards)
+  '2026-11-30T07-09-07-': 'f6f3', // correct read (picked the same afterwards)
+  '2026-11-30T07-10-28-575Z-undone': 'e2f3', // exf3 (camera said e3 Be2)
+  '2026-11-30T07-13-07-066Z-undone': 'e3e8', // Rxe8# (camera said Rd3 Re3)
+  '2026-11-30T07-03-37-': 'd8f6', // Qf6, read on the next look
+  '2026-11-30T07-12-22-': 'c1e3', // Bxe3+; the picked "move" was the 2-move pair Bxe3+ Kxe3
+};
+
+/** The real move (from+to of the first move), or null if unknown. */
+export function truthOf(meta) {
+  const key = Object.keys(TRUTH_FROM_PHOTOS).find((k) => meta.id.startsWith(k));
+  if (key) return TRUTH_FROM_PHOTOS[key];
+  const o = meta.outcome;
+  if (o && (o.how === 'picked' || o.how === 'entered') && /^[a-h][1-8][a-h][1-8]$/.test(o.move || '')) return o.move;
+  return null;
+}
+
 async function loadImage(url) {
   const img = new Image();
   img.src = url;
@@ -65,7 +88,7 @@ export function replayCase(meta, before, after, { otherSide = true } = {}) {
       other = null;
     }
   }
-  return { detail, change, decision, other };
+  return { detail, change, pillar, corners: a.corners, decision, other, ranked };
 }
 
 function drawCase(canvas, img, meta, changeBySquare) {
@@ -119,7 +142,19 @@ async function main() {
     const [before, after] = await Promise.all([loadImage(`${BASE}${dir}/before.jpg`), loadImage(`${BASE}${dir}/after.jpg`)]);
     const replay = replayCase(meta, before, after);
     const truth = meta.outcome?.move || meta.outcome?.how;
+    const real = truthOf(meta);
+    const best = replay.decision.best;
+    const firstMove = best?.options?.[0]?.[0];
+    const verdict = !real
+      ? 'unknown'
+      : replay.decision.status !== 'confident'
+        ? 'asks'
+        : firstMove && firstMove.from + firstMove.to === real && (best.options[0].length === 1)
+          ? 'right'
+          : 'WRONG';
     rows.push({
+      verdict,
+      real,
       id: meta.id,
       kind: meta.kind,
       toMove: meta.fen.split(' ')[1],
@@ -140,10 +175,52 @@ async function main() {
     drawCase(ca, after, meta, meta.detector.change);
     out.appendChild(el);
   }
-  document.getElementById('summary').textContent = `${rows.length} cases`;
+  const count = (v) => rows.filter((r) => r.verdict === v).length;
+  document.getElementById('summary').textContent =
+    `${rows.length} cases. With a known real move: ${count('right')} read right, ${count('asks')} would ask, ${count('WRONG')} wrong.`;
   window.caseRows = rows;
   window.casesReady = true;
 }
 
+/**
+ * Score today's detection on every case with a known real move, optionally
+ * with some MATCH settings changed: { right, asks, wrong, list }.
+ */
+let loaded = null;
+export async function scoreCases(overrides = {}) {
+  if (!loaded) {
+    loaded = [];
+    const index = await (await fetch(`${BASE}index.json`)).json();
+    for (const dir of index) {
+      const meta = await (await fetch(`${BASE}${dir}/case.json`)).json();
+      const real = truthOf(meta);
+      if (!real) continue;
+      const [before, after] = await Promise.all([loadImage(`${BASE}${dir}/before.jpg`), loadImage(`${BASE}${dir}/after.jpg`)]);
+      loaded.push({ meta, before, after, real });
+    }
+  }
+  const saved = { ...MATCH };
+  Object.assign(MATCH, overrides);
+  const res = { right: 0, asks: 0, wrong: 0, list: [] };
+  try {
+    for (const { meta, before, after, real } of loaded) {
+      const r = replayCase(meta, before, after, { otherSide: false });
+      const opt = r.decision.best?.options?.[0];
+      const v =
+        r.decision.status !== 'confident' ? 'asks' : opt?.length === 1 && opt[0].from + opt[0].to === real ? 'right' : 'wrong';
+      res[v]++;
+      const [t, s] = r.ranked;
+      if (v !== 'right') {
+        res.list.push(`${meta.id.slice(11, 19)} real=${real} ${v}: top=${t.key} cost=${t.cost.toFixed(2)} margin=${(s.cost - t.cost).toFixed(2)} 2nd=${s.key}`);
+      }
+    }
+  } finally {
+    for (const k of Object.keys(MATCH)) delete MATCH[k];
+    Object.assign(MATCH, saved);
+  }
+  return res;
+}
+
 window.replayAll = () => window.caseRows;
-main();
+window.scoreCases = scoreCases;
+if (document.getElementById('cases')) main();

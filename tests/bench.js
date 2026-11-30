@@ -42,7 +42,7 @@ export const SIDE_VIEW = { azimuth: 270, elevation: 50, style: 'wood', width: 36
 
 export async function runBench({
   azimuth = 75, elevation = 58, noise = 8, style = 'standard', pieces = 'staunton', retries = 0, games = GAMES,
-  width = 640, height = 480, fill = 0.88,
+  width = 640, height = 480, fill = 0.88, twoPlayer = false, onDecision = null,
 } = {}) {
   const sim = new SimulatedBoard({ azimuth, elevation, noise, style, pieces, width, height, fill, interactive: false });
   const sampler = new SquareSampler({ samplesPerSide: VISION.samplesPerSide, inset: VISION.sampleInset });
@@ -80,8 +80,12 @@ export async function runBench({
         for (let i = 0; i < 30 && !settled; i++) frame();
         if (!settled) break;
         const pillar = settled.pillarChange ? cellsToSquares(settled.pillarChange, rot) : null;
-        const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true })), cellsToSquares(settled.change, rot), MATCH, spill, pillar);
+        // Two-player games also consider "that move and a reply" (the other
+        // player may have moved before the camera looked).
+        const followUps = twoPlayer ? (mv) => new Chess(mv.after).moves({ verbose: true }) : null;
+        const ranked = rankCandidates(buildCandidates(chess.fen(), chess.moves({ verbose: true }), followUps), cellsToSquares(settled.change, rot), MATCH, spill, pillar);
         d = decide({ ranked, maxChange: settled.maxChange, changedCount: settled.changedCount }, MATCH, VISION);
+        onDecision?.({ san, ranked, decision: d, change: cellsToSquares(settled.change, rot), pillar });
         if (d.status === 'confident') break;
       }
       tracker.removeEventListener('settled', on);
@@ -98,5 +102,5 @@ export async function runBench({
       if (settled) tracker.setReference(settled.features);
     }
   }
-  return { config: `${style}/${pieces} az${azimuth} el${elevation} noise${noise} ${width}x${height}`, ...counts, misses };
+  return { config: `${style}/${pieces} az${azimuth} el${elevation} noise${noise} ${width}x${height}${twoPlayer ? ' 2p' : ''}`, ...counts, misses };
 }
