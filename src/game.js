@@ -285,7 +285,7 @@ export class Game extends EventTarget {
       return { status: 'mismatch', accepted: false };
     }
     await this.playCandidate(best);
-    return { status: 'accepted', accepted: true };
+    return { status: 'accepted', accepted: true, candidates: decision.candidates, played: best.key };
   }
 
   /**

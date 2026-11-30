@@ -149,6 +149,17 @@ button.link {
 .actions .primary { flex: 1 1 auto; }
 
 .tips summary { font-weight: 600; cursor: pointer; }
+.tips .sub { margin-top: 10px; }
+.tips .sub summary { font-weight: 600; }
+.field-stack { display: block; margin: 8px 0; }
+.field-stack input {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  min-height: 44px;
+}
 .tips ol { margin: 10px 0 0; padding-left: 20px; }
 .tips li { margin-bottom: 6px; }
 

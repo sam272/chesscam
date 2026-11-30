@@ -57,6 +57,28 @@ thinks changed.
 No board handy? **Try the simulator** on the home screen draws a board in
 perspective that you can play on with the mouse.
 
+## Tuning mode
+
+To help improve the detection on your board, turn on **Tuning mode** on the
+home screen. Whenever the camera isn't sure about a move (or reads a move
+that you then undo), the app keeps:
+
+- a photo of the board before and after, cropped to the board,
+- what the detector measured (how much each square changed, the candidate
+  moves and their scores, the camera angle and board corners),
+- what the move really was (the one you tapped, entered, or played next).
+
+It's kept small: about 150 KB per move, at most 40 moves (6 MB) on the phone,
+oldest dropped first, nothing at all while tuning mode is off.
+
+**Share saved moves (.zip)** sends them all as one file (AirDrop works).
+Or have them upload automatically to a **private** GitHub repo: create a
+fine-grained access token with *Contents: read and write* on that one repo,
+and paste it, with the repo name, under *Upload automatically*. The token
+stays on the phone, and moves are deleted from the phone once uploaded.
+Each move becomes `cases/<date>/<id>/before.jpg`, `after.jpg` and
+`case.json` in the repo.
+
 ## How it works
 
 It doesn't try to recognise what each piece looks like. It knows the
@@ -115,6 +137,7 @@ src/game.js                turns, engine, PGN, game over
 src/engine.js              Stockfish in a Web Worker (+ tiny fallback player)
 src/speech.js              moves to words, text-to-speech
 src/storage.js             settings, calibration, saved games (localStorage)
+src/tuning.js, src/zip.js  tuning mode: saving, sharing and uploading misread moves
 src/sources/camera.js      phone camera
 src/sources/simulator.js   pretend camera for testing without a board
 src/vision/                board finding, geometry, sampling, change detection, move matching

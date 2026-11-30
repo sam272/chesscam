@@ -44,6 +44,8 @@ export const DEFAULT_SETTINGS = {
   level: 3, // index into LEVELS
   announceOwnMoves: true,
   showDebug: false,
+  tuning: false, // tuning mode (see tuning.js)
+  tuningRepo: '',
   cameraId: null, // chosen camera/lens, remembered between visits
   cameraLabel: '',
   zoom: null,

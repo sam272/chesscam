@@ -6,6 +6,7 @@ import { APP_NAME, VISION, MATCH } from './config.js';
 import { Engine, LEVELS } from './engine.js';
 import { Speaker } from './speech.js';
 import { Game } from './game.js';
+import { TuningRecorder } from './tuning.js';
 import { settings as settingsStore, calibration as calStore, currentGame, gameArchive } from './storage.js';
 import { CameraSource } from './sources/camera.js';
 import { SimulatedBoard } from './sources/simulator.js';
@@ -469,7 +470,7 @@ async function finishCalibration() {
   const w = app.source.width;
   const h = app.source.height;
   calStore.save(calibrationKey(), { corners: corners.map(([x, y]) => [x / w, y / h]), rotation: app.rotation });
-  app.tracker.setReference(app.tracker.stableFeatures());
+  setReference(app.tracker.stableFeatures());
 
   if (app.recalibrating) {
     app.recalibrating = false;
@@ -516,7 +517,7 @@ async function startNextGame() {
   if ($('dlg-pgn').open) $('dlg-pgn').close();
   for (let i = 0; i < 20 && !app.tracker.isQuiet; i++) await new Promise((r) => setTimeout(r, 150));
   if (!app.tracker.latest || !app.game || app.game.phase !== 'over') return;
-  app.tracker.setReference(app.tracker.stableFeatures());
+  setReference(app.tracker.stableFeatures());
   beginNewGame();
   gameBoard.setOrientation(app.game.playerColor);
   setEnterMode(false);
@@ -599,7 +600,10 @@ function renderGame() {
   if (s.phase === 'confirm') $('result-text').textContent = `Kings in the centre: ${g.resultText(g.proposal.result)}`;
   $('execute-banner').hidden = s.phase !== 'execute';
   // Choices belong to one position and phase; drop them once either moves on.
-  if ((s.phase !== 'human' && s.phase !== 'execute') || (app.candidates && app.candidates.fen !== s.fen)) hideCandidates();
+  if ((s.phase !== 'human' && s.phase !== 'execute') || (app.candidates && app.candidates.fen !== s.fen)) {
+    if (app.candidates && app.candidates.fen !== s.fen) resolveTuning({ how: 'moved-on', move: s.history.at(-1)?.lan });
+    hideCandidates();
+  }
   $('btn-undo').disabled = s.phase === 'over' || (!s.history.length && !s.pending);
   $('btn-resign').disabled = s.phase === 'over';
   $('btn-resign').textContent = g.vsComputer ? 'Resign' : 'End game';
@@ -628,11 +632,40 @@ function requestResync() {
   app.tracker.requestEvaluation();
 }
 
+/** Accept a still board as the reference (and, in tuning mode, photograph it). */
+function setReference(features) {
+  app.tracker.setReference(features);
+  tuning.noteReference(app.source, viewport.corners, app.game?.chess.fen());
+}
+
+// ------------------------------------------------------------ tuning mode
+
+const tuning = new TuningRecorder();
+
+function tuningContext(extra) {
+  return {
+    source: app.source,
+    corners: viewport.corners,
+    rotation: app.rotation,
+    phase: app.game?.phase,
+    opponent: app.game?.opponent,
+    ...extra,
+  };
+}
+
+/** Record what actually happened for the open tuning case, if any. */
+function resolveTuning(outcome) {
+  const pending = app.tuningCase;
+  app.tuningCase = null;
+  pending?.then((id) => tuning.resolve(id, outcome));
+}
+
 async function handleSettled(detail) {
   if (app.screen !== 'game' || !app.game || app.handling || !detail) return;
+  const fenBefore = app.game.chess.fen();
   if (app.resyncOnSettle) {
     app.resyncOnSettle = false;
-    app.tracker.setReference(detail.features);
+    setReference(detail.features);
     return;
   }
   if (app.game.phase === 'over') {
@@ -650,18 +683,32 @@ async function handleSettled(detail) {
       pillar: detail.pillarChange ? cellsToSquares(detail.pillarChange, app.rotation) : null,
     });
     if (res.accepted) {
-      app.tracker.setReference(detail.features);
+      setReference(detail.features);
+      resolveTuning({ how: 'camera-read-later', move: res.played });
+      // Kept in case this read turns out wrong and gets undone.
+      app.lastCameraMove = tuning.enabled
+        ? {
+            fen: fenBefore,
+            detail,
+            candidates: res.candidates,
+            accepted: res.played,
+            before: tuning.prevRef,
+            after: tuning.ref,
+            plies: app.game.chess.history().length,
+          }
+        : null;
       hideCandidates();
     } else if (res.status === 'none') {
       // Nothing moved (or the pieces were put back): quietly follow slow
       // lighting changes, and any open question is moot.
-      if (detail.maxChange < 0.2) app.tracker.setReference(detail.features);
+      if (detail.maxChange < 0.2) setReference(detail.features);
+      if (app.candidates) resolveTuning({ how: 'put-back' });
       hideCandidates();
     } else if (res.status === 'uncertain' || res.status === 'busy') {
       // Look again a moment later (more frames averaged, exposure settled)
       // before asking.
       if (detail.attempt < MATCH.retries) app.tracker.retry(MATCH.retryFrames);
-      else if (res.status === 'uncertain') showCandidates(res.candidates);
+      else if (res.status === 'uncertain') showCandidates(res.candidates, detail);
     }
   } finally {
     app.handling = false;
@@ -673,7 +720,7 @@ async function handleSettled(detail) {
  * shown, until the player picks, a move is read, or the pieces go back; it
  * isn't rebuilt while the player might be reaching for it.
  */
-function showCandidates(candidates) {
+function showCandidates(candidates, detail = null) {
   const g = app.game;
   if (!g || !g.watching) return;
   let list = candidates;
@@ -688,13 +735,14 @@ function showCandidates(candidates) {
 
   const box = $('candidate-buttons');
   box.textContent = '';
-  const choose = (action) => async () => {
+  const choose = (outcome, action) => async () => {
     // Only act on choices that still fit the current position.
     if (!app.candidates || app.candidates.fen !== g.chess.fen() || !g.watching) {
       hideCandidates();
       setStatus('That choice is out of date. Check the board and try again.', 'warn');
       return;
     }
+    resolveTuning(outcome);
     hideCandidates();
     try {
       await action();
@@ -709,13 +757,13 @@ function showCandidates(candidates) {
     if (c.signal) {
       // Kings in the centre, but the camera wasn't sure.
       b.textContent = `End game: ${g.resultText(c.signal)}`;
-      b.addEventListener('click', choose(async () => g.proposeResult(c.signal)));
+      b.addEventListener('click', choose({ how: 'picked', move: `result ${c.signal}` }, async () => g.proposeResult(c.signal)));
     } else {
       const moves = c.options[0];
       b.textContent = moves.map((m) => (c.options.length > 1 ? `${m.from}→${m.to} (promotion)` : m.san)).join(', then ');
       b.addEventListener(
         'click',
-        choose(async () => {
+        choose({ how: 'picked', move: c.key }, async () => {
           if (await g.playCandidate(c)) requestResync();
         }),
       );
@@ -726,13 +774,17 @@ function showCandidates(candidates) {
   none.type = 'button';
   none.textContent = 'None of these';
   none.addEventListener('click', () => {
+    resolveTuning({ how: 'none-of-these' });
     hideCandidates();
     setStatus('Put the pieces back to match the screen and try again, or use Enter move.', 'warn');
   });
   box.appendChild(none);
   app.candidates = { key, fen };
   $('candidates').hidden = false;
-  if (!shown) app.speaker.say("I'm not sure which move that was.");
+  if (!shown) {
+    app.speaker.say("I'm not sure which move that was.");
+    if (tuning.enabled) app.tuningCase = tuning.record('unsure', tuningContext({ detail, candidates, fen }));
+  }
 }
 
 function hideCandidates() {
@@ -750,6 +802,16 @@ $('btn-repeat').addEventListener('click', () => app.game?.repeatAnnouncement());
 
 $('btn-undo').addEventListener('click', () => {
   setEnterMode(false);
+  const last = app.lastCameraMove;
+  if (tuning.enabled && last && app.game && last.plies === app.game.chess.history().length) {
+    // The camera read this move and the player took it back: probably a
+    // misread. Whatever is played next from there tells us the real move.
+    app.tuningCase = tuning.record(
+      'undone',
+      tuningContext({ detail: last.detail, candidates: last.candidates, fen: last.fen, accepted: last.accepted, before: last.before, after: last.after }),
+    );
+  }
+  app.lastCameraMove = null;
   app.game?.undo();
 });
 
@@ -831,6 +893,7 @@ async function onBoardTap(sq) {
   const isPromo = g.chess.moves({ square: from, verbose: true }).some((m) => m.to === sq && m.promotion);
   const promotion = isPromo && g.phase === 'human' ? await pickPromotion() : undefined;
   if (g.manualMove(from, sq, promotion)) {
+    resolveTuning({ how: 'entered', move: from + sq });
     requestResync();
     setEnterMode(false);
   }
@@ -949,6 +1012,91 @@ function tick() {
   }
 }
 
+// ============================================================= tuning UI
+
+// The access token is kept apart from the other settings and never shown again.
+const TOKEN_KEY = 'knightvision.tuningToken';
+const readToken = () => {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+};
+
+function applyTuningSettings() {
+  tuning.configure({ enabled: app.settings.tuning, repo: app.settings.tuningRepo, token: readToken() });
+  refreshTuningUi();
+}
+
+async function refreshTuningUi() {
+  $('opt-tuning').checked = !!app.settings.tuning;
+  if (document.activeElement !== $('opt-tuning-repo')) $('opt-tuning-repo').value = app.settings.tuningRepo || '';
+  $('opt-tuning-token').placeholder = readToken() ? 'Saved (paste a new one to replace it)' : 'github_pat_…';
+  const st = await tuning.stats().catch(() => ({ count: 0, bytes: 0, uploaded: 0 }));
+  const mb = (b) => (b / 1e6).toFixed(1);
+  $('tuning-stats').textContent =
+    (st.count ? `${st.count} move${st.count === 1 ? '' : 's'} saved on this phone (${mb(st.bytes)} MB).` : 'Nothing saved on this phone.') +
+    (st.uploaded ? ` ${st.uploaded} uploaded so far.` : '');
+  $('btn-tuning-export').disabled = !st.count;
+  $('btn-tuning-clear').disabled = !st.count;
+  $('tuning-pill').hidden = !app.settings.tuning;
+  $('tuning-pill').textContent = st.count ? `Tuning · ${st.count}` : 'Tuning';
+}
+
+tuning.addEventListener('change', refreshTuningUi);
+
+$('opt-tuning').addEventListener('change', (e) => {
+  app.settings.tuning = e.target.checked;
+  settingsStore.save(app.settings);
+  applyTuningSettings();
+});
+$('opt-tuning-repo').addEventListener('change', (e) => {
+  app.settings.tuningRepo = e.target.value.trim();
+  settingsStore.save(app.settings);
+  applyTuningSettings();
+});
+$('opt-tuning-token').addEventListener('change', (e) => {
+  const value = e.target.value.trim();
+  e.target.value = '';
+  if (!value) return;
+  try {
+    localStorage.setItem(TOKEN_KEY, value);
+  } catch {
+    /* storage unavailable */
+  }
+  applyTuningSettings();
+});
+$('btn-tuning-check').addEventListener('click', async () => {
+  $('tuning-conn').textContent = 'Checking…';
+  const r = await tuning.checkConnection();
+  $('tuning-conn').textContent = r.message;
+  $('tuning-conn').className = `small ${r.ok ? '' : 'error'}`;
+  if (r.ok) tuning.uploadPending();
+});
+$('btn-tuning-export').addEventListener('click', async () => {
+  const blob = await tuning.exportZip();
+  if (!blob) return;
+  const name = `knightvision-tuning-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`;
+  const file = new File([blob], name, { type: 'application/zip' });
+  if (navigator.canShare?.({ files: [file] })) {
+    navigator.share({ files: [file], title: `${APP_NAME} tuning data` }).catch(() => {});
+  } else {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+});
+$('btn-tuning-clear').addEventListener('click', async () => {
+  if (confirm('Delete the saved tuning moves from this phone? This can’t be undone.')) await tuning.clear();
+});
+
+// Upload anything waiting when the app comes back, goes online, or every minute.
+window.addEventListener('online', () => tuning.uploadPending());
+setInterval(() => tuning.uploadPending(), 60000);
+
 // ============================================================ phone helpers
 
 async function keepAwake(on) {
@@ -969,6 +1117,7 @@ async function keepAwake(on) {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
+  tuning.uploadPending();
   if (app.screen === 'game') keepAwake(true);
   if (app.source?.kind === 'camera' && app.source.video.paused) app.source.video.play().catch(() => {});
 });
@@ -987,6 +1136,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 refreshHome();
+applyTuningSettings();
 show('home');
 
 // Handy for debugging from the browser console.
