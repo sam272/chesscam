@@ -10,6 +10,7 @@ import { BoardTracker } from '../src/vision/tracker.js';
 import { applyHomography, boardToImage, cellsToSquares, spillMap, squareToGrid, FILES } from '../src/vision/geometry.js';
 import { buildCandidates, rankCandidates, decide, kingSignalCandidates } from '../src/vision/matcher.js';
 import { VISION, MATCH } from '../src/config.js';
+import { readOutOfTurn } from '../src/game.js';
 
 const BASE = '../tuning-data/';
 
@@ -25,6 +26,7 @@ const TRUTH_FROM_PHOTOS = {
   '2026-11-30T07-13-07-066Z-undone': 'e3e8', // Rxe8# (camera said Rd3 Re3)
   '2026-11-30T07-03-37-': 'd8f6', // Qf6, read on the next look
   '2026-11-30T07-12-22-': 'c1e3', // Bxe3+; the picked "move" was the 2-move pair Bxe3+ Kxe3
+  '2026-11-30T07-11-31-': 'f1f2', // Rxf2 (camera said Rxf2 Bg2; only the reply was undone)
 };
 
 /** The real move (from+to of the first move), or null if unknown. */
@@ -75,18 +77,10 @@ export function replayCase(meta, before, after, { otherSide = true } = {}) {
   const ranked = rankCandidates(cands, change, MATCH, spill, pillar);
   const decision = decide({ ranked, maxChange: detail.maxChange, changedCount: detail.changedCount }, MATCH, VISION);
   let other = null;
-  if (otherSide) {
-    // What if the other side had moved (out of turn)?
-    const parts = meta.fen.split(' ');
-    parts[1] = parts[1] === 'w' ? 'b' : 'w';
-    parts[3] = '-';
-    try {
-      const flipped = new Chess(parts.join(' '));
-      const r = rankCandidates(buildCandidates(flipped.fen(), flipped.moves({ verbose: true })), change, MATCH, spill, pillar);
-      other = decide({ ranked: r, maxChange: detail.maxChange, changedCount: detail.changedCount }, MATCH, VISION);
-    } catch {
-      other = null;
-    }
+  if (otherSide && decision.status === 'uncertain') {
+    // Would the app say the other side moved (out of turn)?
+    const m = readOutOfTurn(meta.fen, { change, maxChange: detail.maxChange, changedCount: detail.changedCount, spill, pillar }, ranked[0]?.cost ?? Infinity);
+    other = m ? `says ${m.color === 'w' ? 'White' : 'Black'} moved ${m.san}` : 'no';
   }
   return { detail, change, pillar, corners: a.corners, decision, other, ranked };
 }
@@ -131,6 +125,7 @@ function drawCase(canvas, img, meta, changeBySquare) {
 }
 
 const fmt = (d) =>
+  typeof d === 'string' ? d :
   d ? `${d.status} ${d.best ? (d.best.signal ? `result ${d.best.signal}` : d.best.options?.[0]?.map((m) => m.san).join(' ')) : ''}` : '–';
 
 async function main() {
@@ -169,7 +164,7 @@ async function main() {
     el.querySelector('h2').textContent = `${meta.id} — ${meta.kind}, ${meta.fen.split(' ')[1] === 'w' ? 'White' : 'Black'} to move`;
     el.querySelector('.info').textContent =
       `Outcome: ${JSON.stringify(meta.outcome)}. Phone's top choices: ${meta.candidates.slice(0, 3).map((c) => `${c.moves} (${c.cost})`).join(', ')}. ` +
-      `Replay now: ${fmt(replay.decision)}. If the other side had moved: ${fmt(replay.other)}.`;
+      `Replay now: ${fmt(replay.decision)}. Out of turn call: ${fmt(replay.other)}.`;
     const [cb, ca] = el.querySelectorAll('canvas');
     drawCase(cb, before, meta, null);
     drawCase(ca, after, meta, meta.detector.change);

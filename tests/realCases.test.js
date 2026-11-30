@@ -6,14 +6,27 @@ import { Chess } from '../vendor/chessjs/chess.js';
 import { spillMap } from '../src/vision/geometry.js';
 import { buildCandidates, rankCandidates, decide, kingSignalCandidates } from '../src/vision/matcher.js';
 import { MATCH, VISION } from '../src/config.js';
-import { REAL_CASES } from './realCases.js';
+import { readOutOfTurn } from '../src/game.js';
+import { REAL_CASES, OUT_OF_TURN_CASES } from './realCases.js';
 
-function read(c) {
+function rank(c) {
   const legal = new Chess(c.fen).moves({ verbose: true });
   const followUps = c.person ? (m) => new Chess(m.after).moves({ verbose: true }) : null;
   const cands = [...buildCandidates(c.fen, legal, followUps), ...kingSignalCandidates(c.fen)];
-  const ranked = rankCandidates(cands, c.change, MATCH, spillMap(c.corners, c.rotation), c.pillar);
-  return decide({ ranked, maxChange: c.maxChange, changedCount: c.changedCount }, MATCH, VISION);
+  return rankCandidates(cands, c.change, MATCH, spillMap(c.corners, c.rotation), c.pillar);
+}
+
+function read(c) {
+  return decide({ ranked: rank(c), maxChange: c.maxChange, changedCount: c.changedCount }, MATCH, VISION);
+}
+
+/** What the app does: read the move, and if unsure, check for a move out of turn. */
+function outOfTurn(c) {
+  const ranked = rank(c);
+  const d = decide({ ranked, maxChange: c.maxChange, changedCount: c.changedCount }, MATCH, VISION);
+  if (d.status !== 'uncertain') return null;
+  const m = readOutOfTurn(c.fen, { ...c, spill: spillMap(c.corners, c.rotation) }, ranked[0].cost);
+  return m && m.from + m.to;
 }
 
 const verdict = (c) => {
@@ -24,7 +37,7 @@ const verdict = (c) => {
 
 const byTime = (t) => REAL_CASES.find((c) => c.id.endsWith(t));
 
-test('real game: no move is read wrong, and at least 16 of 21 are read outright', () => {
+test('real game: no move is read wrong, and at least 16 are read outright', () => {
   const wrong = [];
   let right = 0;
   for (const c of REAL_CASES) {
@@ -34,6 +47,16 @@ test('real game: no move is read wrong, and at least 16 of 21 are read outright'
   }
   eq(wrong, [], 'wrong reads:');
   assert(right >= 16, `only ${right} of ${REAL_CASES.length} read outright`);
+});
+
+test('real game: a move by the side to move is never called a move out of turn', () => {
+  // Captures were: Qb3xb8 changes the same squares as Black's Rb8xb3.
+  const called = REAL_CASES.map((c) => [c.id, outOfTurn(c)]).filter(([, m]) => m);
+  eq(called, []);
+});
+
+test('real game: a move really made out of turn is called', () => {
+  for (const c of OUT_OF_TURN_CASES) eq(outOfTurn(c), c.otherSide, `${c.id}:`);
 });
 
 test('real game: the right move is the first suggestion whenever the camera asks', () => {
@@ -48,7 +71,7 @@ test('real game: the right move is the first suggestion whenever the camera asks
 
 test('real game: a capture with extra changes nearby is not read as a move and a reply', () => {
   // Each of these was once accepted as two moves (one per player).
-  for (const t of ['07-05-08', '07-10-28', '07-13-07']) {
+  for (const t of ['07-05-08', '07-10-28', '07-11-31', '07-13-07']) {
     const d = read(byTime(t));
     assert(!(d.status === 'confident' && d.best.plies > 1), `${t} read as ${d.best.key}`);
   }

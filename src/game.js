@@ -221,9 +221,11 @@ export class Game extends EventTarget {
    *   spill: which squares sit just behind which in the picture (optional);
    *   pillar: change where pieces stand up in the picture (optional).
    * Returns { status, accepted } — when accepted is true, the caller should
-   * make the settled frame the new reference.
+   * make the settled frame the new reference. final: false while the camera
+   * will still take another look at this board if unsure (then a move out of
+   * turn isn't called yet).
    */
-  async onBoardSettled({ change, maxChange, changedCount, spill = null, pillar = null }) {
+  async onBoardSettled({ change, maxChange, changedCount, spill = null, pillar = null, final = true }) {
     if (!this.watching) return { status: 'ignored', accepted: false };
     // While a result waits for confirmation, read the board as before it.
     const phase = this.phase === 'confirm' ? this.proposal.prevPhase : this.phase;
@@ -276,12 +278,14 @@ export class Game extends EventTarget {
       return { status: 'busy', accepted: false };
     }
     if (decision.status === 'uncertain') {
+      if (!final) return { status: 'uncertain', accepted: false, candidates: decision.candidates };
       // Did the side that ISN'T to move just move? (Two people playing, or
       // the player moving again before making the computer's move.)
-      const wrong = this.outOfTurn(fen, { change, maxChange, changedCount, spill, pillar });
+      const wrong = readOutOfTurn(fen, { change, maxChange, changedCount, spill, pillar }, ranked[0]?.cost ?? Infinity);
       if (wrong) {
         this.announceOutOfTurn(wrong);
-        return { status: 'out-of-turn', accepted: false, move: wrong };
+        // The likely moves for the side to move too, in case it's wrong.
+        return { status: 'out-of-turn', accepted: false, move: wrong, candidates: decision.candidates };
       }
       this.lastOutOfTurn = null;
       return { status: 'uncertain', accepted: false, candidates: decision.candidates };
@@ -309,6 +313,7 @@ export class Game extends EventTarget {
    * Promotions ask which piece first.
    */
   async playCandidate(group) {
+    this.lastOutOfTurn = null;
     let moves = group.options[0];
     if (group.options.length > 1) {
       moves = await this.askPromotion(group.options);
@@ -364,22 +369,6 @@ export class Game extends EventTarget {
   }
 
   // ------------------------------------------------ moves out of turn
-
-  /** The move by the side NOT to move that clearly explains the board, if any. */
-  outOfTurn(fen, { change, maxChange, changedCount, spill, pillar }) {
-    const parts = fen.split(' ');
-    parts[1] = parts[1] === 'w' ? 'b' : 'w';
-    parts[3] = '-';
-    let flipped;
-    try {
-      flipped = new Chess(parts.join(' '));
-    } catch {
-      return null; // e.g. the other side would be "in check" with nobody to move
-    }
-    const ranked = rankCandidates(buildCandidates(flipped.fen(), flipped.moves({ verbose: true })), change, MATCH, spill, pillar);
-    const d = decide({ ranked, maxChange, changedCount }, MATCH, VISION);
-    return d.status === 'confident' && d.best.options.length ? d.best.options[0][0] : null;
-  }
 
   announceOutOfTurn(move) {
     const turn = this.chess.turn();
@@ -572,4 +561,28 @@ export class Game extends EventTarget {
       pending: this.pending ? this.pending.san : null,
     });
   }
+}
+
+/**
+ * The move by the side NOT to move that explains the board, if it clearly
+ * does and fits much better than the best move by the side to move
+ * (inTurnCost, that move's cost). The camera sees which squares changed, not
+ * which colour now stands there, so a capture (Qb3xb8) looks just like the
+ * reverse capture by the other side (Rb8xb3): only a clear lead counts.
+ */
+export function readOutOfTurn(fen, { change, maxChange, changedCount, spill = null, pillar = null }, inTurnCost) {
+  const parts = fen.split(' ');
+  parts[1] = parts[1] === 'w' ? 'b' : 'w';
+  parts[3] = '-';
+  let flipped;
+  try {
+    flipped = new Chess(parts.join(' '));
+  } catch {
+    return null; // e.g. the other side would be "in check" with nobody to move
+  }
+  const ranked = rankCandidates(buildCandidates(flipped.fen(), flipped.moves({ verbose: true })), change, MATCH, spill, pillar);
+  const d = decide({ ranked, maxChange, changedCount }, MATCH, VISION);
+  if (d.status !== 'confident' || !d.best.options.length) return null;
+  if (d.best.cost + MATCH.outOfTurnMargin > inTurnCost) return null;
+  return d.best.options[0][0];
 }

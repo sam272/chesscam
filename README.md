@@ -52,7 +52,11 @@ the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
 If the app can't tell which move was played, it offers the likely options
 to tap; **None of these** lets you tap the move in on the on-screen board.
 If a piece of the side whose turn it *isn't* moves, it says so and asks for
-it to be put back. **Enter move** lets you tap a move in on the screen, **Undo** takes
+it to be put back, and also offers the likely moves for the side to move in
+case it got that wrong. It only says so when the other side's move fits
+clearly better: the camera sees which squares changed, not which colour
+stands there now, so a capture (Qb3xb8) looks just like the reverse capture
+by the other side (Rb8xb3). **Enter move** lets you tap a move in on the screen, **Undo** takes
 back your last move, and **Debug view** shows which squares the camera
 thinks changed.
 
@@ -62,8 +66,8 @@ perspective that you can play on with the mouse.
 ## Tuning mode
 
 To help improve the detection on your board, turn on **Tuning mode** on the
-home screen. Whenever the camera isn't sure about a move (or reads a move
-that you then undo), the app keeps:
+home screen. Whenever the camera isn't sure about a move, says a move was
+made out of turn, or reads a move that you then undo, the app keeps:
 
 - a photo of the board before and after, cropped to the board,
 - what the detector measured (how much each square changed, the candidate

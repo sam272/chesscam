@@ -602,7 +602,7 @@ function renderGame() {
   // Choices belong to one position and phase; drop them once either moves on.
   if ((s.phase !== 'human' && s.phase !== 'execute') || (app.candidates && app.candidates.fen !== s.fen)) {
     // (An undone-move case waits for the move that's actually played next.)
-    if (app.candidates && app.candidates.fen !== s.fen && app.tuningCaseKind === 'unsure') {
+    if (app.candidates && app.candidates.fen !== s.fen && (app.tuningCaseKind === 'unsure' || app.tuningCaseKind === 'out-of-turn')) {
       resolveTuning({ how: 'moved-on', move: s.history.at(-1)?.lan });
     }
     hideCandidates();
@@ -684,6 +684,8 @@ async function handleSettled(detail) {
       changedCount: detail.changedCount,
       spill: spillMap(viewport.corners, app.rotation),
       pillar: detail.pillarChange ? cellsToSquares(detail.pillarChange, app.rotation) : null,
+      // Moves out of turn are only called once the camera has looked again.
+      final: !(detail.attempt < MATCH.retries),
     });
     if (res.accepted) {
       setReference(detail.features);
@@ -708,9 +710,13 @@ async function handleSettled(detail) {
       if (app.candidates) resolveTuning({ how: 'put-back' });
       hideCandidates();
     } else if (res.status === 'out-of-turn') {
-      // The game has already said whose turn it is and asked for the piece back.
-      if (app.candidates) resolveTuning({ how: 'out-of-turn', move: res.move.from + res.move.to });
-      hideCandidates();
+      // The game has already said whose turn it is and asked for the piece
+      // back. Also offer the likely moves for the side to move, in case the
+      // camera mistook one (a capture looks like the reverse capture).
+      if (app.candidates && app.candidates.mode !== 'out-of-turn') {
+        resolveTuning({ how: 'out-of-turn', move: res.move.from + res.move.to });
+      }
+      showCandidates(res.candidates || [], detail, { outOfTurn: res.move });
     } else if (res.status === 'uncertain' || res.status === 'busy') {
       // Look again a moment later (more frames averaged, exposure settled)
       // before asking.
@@ -727,16 +733,21 @@ async function handleSettled(detail) {
  * shown, until the player picks, a move is read, or the pieces go back; it
  * isn't rebuilt while the player might be reaching for it.
  */
-function showCandidates(candidates, detail = null) {
+function showCandidates(candidates, detail = null, { outOfTurn = null } = {}) {
   const g = app.game;
   if (!g || !g.watching) return;
+  const mode = outOfTurn ? 'out-of-turn' : 'unsure';
   let list = candidates;
   if (g.phase === 'execute') list = list.filter((c) => c.signal || moveKey(c.options[0][0]) === moveKey(g.pending));
   list = list.slice(0, 3);
-  if (!list.length) return;
+  if (!list.length) {
+    if (outOfTurn) hideCandidates();
+    return;
+  }
   const fen = g.chess.fen();
-  const key = `${fen} ${list.map((c) => c.key).join('|')}`;
+  const key = `${mode} ${fen} ${list.map((c) => c.key).join('|')}`;
   const shown = !$('candidates').hidden;
+  const prevMode = app.candidates?.mode;
   if (shown && app.candidates?.key === key) return;
   if (shown && performance.now() - app.lastPanelTap < 1500) return;
 
@@ -788,13 +799,18 @@ function showCandidates(candidates, detail = null) {
     setStatus('Tap the piece that moved on the board below, then where it went. Or put the pieces back.', 'action');
   });
   box.appendChild(none);
-  app.candidates = { key, fen };
+  app.candidates = { key, fen, mode };
+  $('candidates-title').textContent = outOfTurn ? 'Or was it one of these?' : 'Which move was that?';
   $('candidates').hidden = false;
-  if (!shown) {
-    app.speaker.say("I'm not sure which move that was.");
+  if (!shown || prevMode !== mode) {
+    // (A move out of turn has already been announced.)
+    if (!outOfTurn) app.speaker.say("I'm not sure which move that was.");
     if (tuning.enabled) {
-      app.tuningCase = tuning.record('unsure', tuningContext({ detail, candidates, fen }));
-      app.tuningCaseKind = 'unsure';
+      app.tuningCase = tuning.record(
+        mode,
+        tuningContext({ detail, candidates, fen, outOfTurn: outOfTurn && outOfTurn.from + outOfTurn.to }),
+      );
+      app.tuningCaseKind = mode;
     }
   }
 }

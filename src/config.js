@@ -77,6 +77,11 @@ export const MATCH = {
   localMargin: 0.7,
   localMaxOther: 0.3,
   localMaxCost: 2.5,
+  // Only say the other side moved (out of turn) when its move fits the board
+  // better than any move by the side to move by at least this much. A
+  // capture changes the same two squares as the reverse capture by the other
+  // side, so a close call is far more likely the side to move.
+  outOfTurnMargin: 1,
   // When we know which move to expect (the computer's), be more lenient.
   maxCostExpected: 1.7,
   expectedSlack: 0.4,

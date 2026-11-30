@@ -223,6 +223,22 @@ test('two players: a move by the side not to move is announced, not offered', as
   game.agreeDraw();
 });
 
+test('a move out of turn is only called on the camera\'s last look', async () => {
+  const { engine, speaker, said } = fakes([]);
+  const game = new Game({ engine, speaker });
+  game.start({ opponent: 'person', announceOwnMoves: false });
+  await game.onBoardSettled(seen('d2', 'd4'));
+  await game.onBoardSettled(seen('d7', 'd5'));
+  const first = await game.onBoardSettled({ ...seen('b7', 'b6'), final: false });
+  eq(first.status, 'uncertain');
+  assert(!said.some((t) => t.includes('put it back')), said.join(' | '));
+  const last = await game.onBoardSettled({ ...seen('b7', 'b6'), final: true });
+  eq(last.status, 'out-of-turn');
+  // The likely moves for the side to move come along, in case it's a misread.
+  assert(Array.isArray(last.candidates), 'candidates offered');
+  game.agreeDraw();
+});
+
 test('against the computer: moving again before making its move is caught', async () => {
   const { engine, speaker, said } = fakes(['e7e5']);
   const game = new Game({ engine, speaker });

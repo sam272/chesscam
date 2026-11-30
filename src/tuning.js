@@ -158,7 +158,7 @@ export class TuningRecorder extends EventTarget {
     const d = ctx.detail || {};
     const meta = {
       id,
-      kind, // 'unsure' | 'undone'
+      kind, // 'unsure' | 'undone' | 'out-of-turn'
       app: APP_NAME,
       createdAt: new Date().toISOString(),
       fen: ctx.fen,
@@ -191,6 +191,7 @@ export class TuningRecorder extends EventTarget {
         pill: c.pill?.map((v) => round(v)),
       })),
       accepted: ctx.accepted || null, // for 'undone': the move the camera read
+      outOfTurn: ctx.outOfTurn || null, // for 'out-of-turn': the other side's move it named
       config: { VISION, MATCH },
       outcome: null,
     };
