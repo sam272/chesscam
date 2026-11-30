@@ -121,7 +121,9 @@ Actions*. Free on public repositories.
 | Game analysis and coaching | 3 | |
 | Save profiles for different chess sets | 3 | Calibration is already remembered per device |
 
-## Licences
+## Licence
 
-`vendor/chessjs` is BSD-2-Clause and `vendor/stockfish` is GPL-3.0; their
-licence files are alongside them.
+ChessCam is licensed under the GNU General Public License v3.0 (see
+`LICENSE`). Bundled libraries keep their own licences, with the licence
+files alongside them: `vendor/stockfish` is GPL-3.0 and `vendor/chessjs` is
+BSD-2-Clause.
