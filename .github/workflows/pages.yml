@@ -1,5 +1,7 @@
 # Publishes the app to GitHub Pages on every push to main. There is no build
-# step: the repository is the website.
+# step: the repository is the website. Packaging and deploying are separate
+# jobs: deploying in the same job as the upload sometimes can't find the
+# freshly uploaded package yet.
 name: Deploy to GitHub Pages
 
 on:
@@ -17,16 +19,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  package:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .
+
+  deploy:
+    needs: package
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
