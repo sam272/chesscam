@@ -153,3 +153,50 @@ test('two players: checkmate names the winner', async () => {
   eq(game.result, '0-1');
   assert(said.includes('Checkmate. Black (Ben) wins.'), said.join(' | '));
 });
+
+// ----------------------------------------------------- DGT result signals
+
+test('kings in the centre propose a result; confirming ends the game', async () => {
+  const { engine, speaker, said } = fakes([]);
+  const game = new Game({ engine, speaker });
+  game.start({ opponent: 'person', whiteName: 'Ana', blackName: 'Ben', announceOwnMoves: false });
+  await game.onBoardSettled(seen('e2', 'e4'));
+  const r = await game.onBoardSettled(seen('e1', 'd4', 'e8', 'e5'));
+  eq(r.status, 'signal');
+  eq(r.accepted, false);
+  eq(game.phase, 'confirm');
+  assert(said.some((t) => t.includes('Black (Ben) wins')), said.join(' | '));
+  game.confirmResult();
+  eq(game.result, '0-1');
+  eq(game.phase, 'over');
+  assert(game.pgn().includes('[Result "0-1"]'));
+});
+
+test('putting the kings back cancels the proposed result', async () => {
+  const { engine, speaker } = fakes([]);
+  const game = new Game({ engine, speaker });
+  game.start({ opponent: 'person', announceOwnMoves: false });
+  await game.onBoardSettled(seen('e1', 'e4', 'e8', 'd5'));
+  eq(game.phase, 'confirm');
+  const back = await game.onBoardSettled({ ...seen(), maxZ: 2 });
+  eq(back.status, 'none');
+  eq(game.phase, 'human');
+  eq(game.result, null);
+  game.agreeDraw();
+});
+
+test('against the computer: a draw signal while its move is pending', async () => {
+  const { engine, speaker } = fakes(['e7e5']);
+  const game = new Game({ engine, speaker });
+  game.start({ playerColor: 'w', level: 2, announceOwnMoves: false });
+  await game.onBoardSettled(seen('e2', 'e4'));
+  await tick();
+  eq(game.phase, 'execute');
+  await game.onBoardSettled(seen('e1', 'e4', 'e8', 'e5'));
+  eq(game.phase, 'confirm');
+  game.cancelResult();
+  eq(game.phase, 'execute');
+  await game.onBoardSettled(seen('e1', 'e4', 'e8', 'e5'));
+  game.confirmResult();
+  eq(game.result, '1/2-1/2');
+});

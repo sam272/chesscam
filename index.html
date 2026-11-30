@@ -110,6 +110,11 @@
             <span>Waiting for you to make the computer’s move…</span>
             <button id="btn-execute-done" type="button">I’ve made it</button>
           </div>
+          <div id="result-banner" class="banner" hidden>
+            <span id="result-text">Kings in the centre.</span>
+            <button id="btn-result-confirm" class="primary" type="button">Confirm result</button>
+            <button id="btn-result-cancel" type="button">Keep playing</button>
+          </div>
           <div id="candidates" class="banner" hidden>
             <span>Which move was that?</span>
             <div id="candidate-buttons" class="candidate-buttons"></div>
@@ -160,7 +165,9 @@
       <button id="btn-pgn-download" type="button">Download .pgn</button>
       <button id="btn-pgn-delete" type="button" class="danger" hidden>Delete</button>
     </div>
+    <p id="pgn-next" class="muted small" hidden>Set the pieces up again for a new game; it starts by itself once the camera sees the starting position.</p>
     <div class="actions">
+      <button id="btn-pgn-new" type="button" hidden>New game now</button>
       <button id="btn-pgn-close" class="primary" type="button">Close</button>
     </div>
   </dialog>

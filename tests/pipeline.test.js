@@ -146,3 +146,48 @@ test('two players: back-to-back moves are recognised from pixels', () => {
   const d = decide({ ranked, maxZ: settled.max, changedCount: settled.changedCount }, MATCH, VISION);
   eq(`${d.status} ${d.best?.key}`, 'confident e2e4 e7e5');
 });
+
+import { kingSignalCandidates } from '../src/vision/matcher.js';
+import { boardFitScore } from '../src/vision/orientation.js';
+import { cellMapForRotation } from '../src/vision/geometry.js';
+
+test('kings in the centre are recognised from pixels', () => {
+  const env = setup(75);
+  const rot = env.sim.trueRotation();
+  for (let i = 0; i < VISION.stableFrames + 1; i++) frame(env);
+  env.tracker.setReference(env.tracker.latest);
+  const chess = new Chess();
+  const settled = physicalMove(env, [['e1', 'e4'], ['e8', 'd5']]);
+  const cands = [...buildCandidates(chess.fen(), chess.moves({ verbose: true })), ...kingSignalCandidates(chess.fen())];
+  const ranked = rankCandidates(cands, cellsToSquares(settled.change, rot), MATCH);
+  const d = decide({ ranked, maxZ: settled.max, changedCount: settled.changedCount }, MATCH, VISION);
+  eq(`${d.status} ${d.best?.signal}`, 'confident 1-0');
+});
+
+test('after a game, the board being set up again is recognised as a new game', () => {
+  const env = setup(75);
+  const rot = env.sim.trueRotation();
+  const chess = new Chess();
+  for (const m of ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6', 'd4', 'exd4', 'cxd4', 'Bb4+']) chess.move(m);
+  const mask = (fen) => {
+    const placement = new Chess(fen).board().flat();
+    const occ = new Array(64).fill(false);
+    const map = cellMapForRotation(rot);
+    // board() runs a8..h1; convert to a1 = 0 indexing
+    placement.forEach((p, k) => {
+      if (!p) return;
+      const sq = (7 - Math.floor(k / 8)) * 8 + (k % 8);
+      occ[map[sq]] = true;
+    });
+    return occ;
+  };
+  const score = (fen) => boardFitScore(env.sampler.sample(env.sim.grab()), env.sampler.perCell, { occupied: mask(fen) }).separation;
+  env.sim.setPosition(chess.fen());
+  const finalLooksStart = score(new Chess().fen());
+  const finalLooksFinal = score(chess.fen());
+  assert(!(finalLooksStart > 1.5 && finalLooksStart > finalLooksFinal + 1), 'final position mistaken for a new game');
+  env.sim.setPosition(new Chess().fen());
+  const resetStart = score(new Chess().fen());
+  const resetFinal = score(chess.fen());
+  assert(resetStart > 1.5 && resetStart > resetFinal + 1, `reset board not recognised (${resetStart.toFixed(1)} vs ${resetFinal.toFixed(1)})`);
+});

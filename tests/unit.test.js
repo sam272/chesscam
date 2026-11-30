@@ -151,3 +151,50 @@ test('speech for ordinary, capture, castling, en passant and promotion moves', (
   const c5 = new Chess('k7/4P3/8/8/8/8/8/4K3 w - - 0 1');
   eq(describeMove(c5.move('e8=Q+')).spoken, 'Pawn, E 7 to E 8, promotes to a queen, check.');
 });
+
+// ------------------------------------------------------ DGT result signals
+
+import { kingSignalCandidates } from '../src/vision/matcher.js';
+
+function decideWithSignals(fen, change) {
+  const chess = new Chess(fen);
+  const cands = [...buildCandidates(fen, chess.moves({ verbose: true })), ...kingSignalCandidates(fen)];
+  const ranked = rankCandidates(cands, change, MATCH);
+  const n = Object.values(change).filter((v) => v >= 0.5).length;
+  return decide({ ranked, maxZ: 100, changedCount: n }, MATCH, VISION);
+}
+
+const START = new Chess().fen();
+
+test('kings on the light centre squares = White wins', () => {
+  const d = decideWithSignals(START, changes({ e1: 1, e4: 1, e8: 1, d5: 1 }));
+  eq(`${d.status} ${d.best?.signal}`, 'confident 1-0');
+});
+
+test('kings on the dark centre squares = Black wins', () => {
+  const d = decideWithSignals(START, changes({ e1: 1, d4: 1, e8: 1, e5: 1 }));
+  eq(`${d.status} ${d.best?.signal}`, 'confident 0-1');
+});
+
+test('kings on different-coloured centre squares = draw', () => {
+  const d = decideWithSignals(START, changes({ e1: 1, e4: 1, e8: 1, e5: 1 }));
+  eq(`${d.status} ${d.best?.signal}`, 'confident 1/2-1/2');
+});
+
+test('a centre square with a pawn on it still works (the pawn is moved off)', () => {
+  const fen = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+  const d = decideWithSignals(fen, changes({ e1: 1, e4: 1, e8: 1, d5: 1 }));
+  eq(`${d.status} ${d.best?.signal}`, 'confident 1-0');
+});
+
+test('one king already in the centre: only the other one moves', () => {
+  const d = decideWithSignals('8/8/8/3K4/8/8/8/k7 b - - 0 1', changes({ a1: 1, e4: 1 }));
+  eq(`${d.status} ${d.best?.signal}`, 'confident 1-0');
+});
+
+test('signals do not interfere with ordinary moves', () => {
+  for (const [map, key] of [[{ e2: 1, e4: 1 }, 'e2e4'], [{ d2: 1, d4: 1 }, 'd2d4'], [{ g1: 1, f3: 1 }, 'g1f3']]) {
+    const d = decideWithSignals(START, changes(map));
+    eq(`${d.status} ${d.best?.key}`, `confident ${key}`);
+  }
+});

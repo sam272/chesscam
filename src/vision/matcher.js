@@ -9,8 +9,47 @@
 //        + outsideWeight * sum over other squares of changed
 //
 // The cheapest candidate wins if it is cheap enough and clearly ahead.
+//
+// Besides legal moves there are "result signals", the convention used with
+// DGT electronic boards: both kings placed on the four centre squares ends
+// the game. Both on light squares (d5, e4) = White wins, both on dark
+// squares (d4, e5) = Black wins, one of each = draw. Kings on neighbouring
+// squares can never happen in a real game, so a signal can't be mistaken
+// for a move.
 
-import { SQUARES } from './geometry.js';
+import { SQUARES, squareIndex } from './geometry.js';
+
+const CENTRE = ['d4', 'e5', 'd5', 'e4'];
+const isLight = (sq) => (sq.charCodeAt(0) - 97 + Number(sq[1]) - 1) % 2 === 1;
+
+/**
+ * Candidates for the kings-in-the-centre result signal, as groups with
+ * `signal` set to '1-0', '0-1' or '1/2-1/2'. A piece already standing on a
+ * centre square has to be moved out of the way, but that square changes
+ * either way, so it's covered.
+ */
+export function kingSignalCandidates(beforeFen) {
+  const before = placementFromFen(beforeFen);
+  const wk = before.indexOf('K');
+  const bk = before.indexOf('k');
+  if (wk < 0 || bk < 0) return [];
+  const groups = new Map();
+  for (const a of CENTRE) {
+    for (const b of CENTRE) {
+      if (a === b) continue;
+      const after = [...before];
+      after[wk] = '';
+      after[bk] = '';
+      after[squareIndex(a)] = 'K';
+      after[squareIndex(b)] = 'k';
+      const squares = changedSquares(before, after);
+      const result = isLight(a) === isLight(b) ? (isLight(a) ? '1-0' : '0-1') : '1/2-1/2';
+      const key = `signal ${[...squares].sort((x, y) => x - y).join(',')}`;
+      if (!groups.has(key)) groups.set(key, { key, squares, options: [], plies: 0, signal: result, from: null, to: null });
+    }
+  }
+  return [...groups.values()];
+}
 
 /** Piece placement of a FEN as an array of 64 codes ('' = empty), a1 = 0. */
 export function placementFromFen(fen) {

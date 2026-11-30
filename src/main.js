@@ -11,7 +11,7 @@ import { CameraSource } from './sources/camera.js';
 import { SimulatedBoard } from './sources/simulator.js';
 import { SquareSampler } from './vision/sampler.js';
 import { BoardTracker } from './vision/tracker.js';
-import { detectOrientation } from './vision/orientation.js';
+import { detectOrientation, boardFitScore } from './vision/orientation.js';
 import { cellMapForRotation, cellsToSquares, isConvexQuad, minSideLength, orderCorners } from './vision/geometry.js';
 import { moveKey, placementFromFen } from './vision/matcher.js';
 import { BoardSearch } from './vision/boardFinder.js';
@@ -20,6 +20,7 @@ import { BoardView } from './ui/boardView.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE_NAME = ['at the bottom', 'on the left', 'at the top', 'on the right'];
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 const app = {
   settings: settingsStore.load(),
@@ -405,7 +406,15 @@ async function finishCalibration() {
       setCalStatus("That saved game couldn't be loaded.", 'warn');
       return;
     }
-  } else if (app.settings.opponent === 'person') {
+  } else {
+    beginNewGame();
+  }
+  enterGame();
+}
+
+/** Start a game with the settings from the home screen. */
+function beginNewGame() {
+  if (app.settings.opponent === 'person') {
     app.speaker.say('New game. White to move.');
     app.game.start({
       opponent: 'person',
@@ -419,7 +428,30 @@ async function finishCalibration() {
     app.speaker.say(`New game. You play ${color === 'w' ? 'white' : 'black'}.`);
     app.game.start({ playerColor: color, level: app.settings.level, announceOwnMoves: app.settings.announceOwnMoves });
   }
-  enterGame();
+}
+
+/**
+ * Next game on the same board and calibration, after one has finished. Like a
+ * DGT board, this happens by itself when the starting position is set up.
+ */
+async function startNextGame() {
+  if ($('dlg-pgn').open) $('dlg-pgn').close();
+  for (let i = 0; i < 20 && !app.tracker.isQuiet; i++) await new Promise((r) => setTimeout(r, 150));
+  if (!app.tracker.latest || !app.game || app.game.phase !== 'over') return;
+  app.tracker.setReference(app.tracker.latest);
+  beginNewGame();
+  gameBoard.setOrientation(app.game.playerColor);
+  setEnterMode(false);
+  renderGame();
+  keepAwake(true);
+}
+
+/** After a game: does the board now look like the starting position again? */
+function looksLikeNewGame(features) {
+  const perCell = app.sampler.perCell;
+  const start = boardFitScore(features, perCell, { occupied: occupiedCells(START_FEN, app.rotation) });
+  const final = boardFitScore(features, perCell, { occupied: occupiedCells(app.game.chess.fen(), app.rotation) });
+  return start.separation > 1.5 && start.separation > final.separation + 1;
 }
 
 // ===================================================================== game
@@ -440,7 +472,7 @@ function ensureGame() {
   app.game.addEventListener('over', (e) => {
     keepAwake(false);
     renderGamesList();
-    openPgn({ title: 'Game over', reason: `${e.detail.reason} (${e.detail.result})`, pgn: e.detail.pgn });
+    openPgn({ title: 'Game over', reason: `${e.detail.reason} (${e.detail.result})`, pgn: e.detail.pgn, finished: true });
   });
 }
 
@@ -485,6 +517,8 @@ function renderGame() {
   }
   list.scrollTop = list.scrollHeight;
   $('sync-banner').hidden = s.phase !== 'sync';
+  $('result-banner').hidden = s.phase !== 'confirm';
+  if (s.phase === 'confirm') $('result-text').textContent = `Kings in the centre: ${g.resultText(g.proposal.result)}`;
   $('execute-banner').hidden = s.phase !== 'execute';
   if (s.phase !== 'human' && s.phase !== 'execute') hideCandidates();
   $('btn-undo').disabled = s.phase === 'over' || (!s.history.length && !s.pending);
@@ -523,6 +557,10 @@ async function handleSettled(detail) {
     app.tracker.setReference(detail.features);
     return;
   }
+  if (app.game.phase === 'over') {
+    if (looksLikeNewGame(detail.features)) startNextGame();
+    return;
+  }
   app.handling = true;
   try {
     const change = cellsToSquares(detail.change, app.rotation);
@@ -546,13 +584,23 @@ function showCandidates(candidates) {
   const g = app.game;
   if (!g || !g.watching || !app.tracker.isQuiet) return;
   let list = candidates;
-  if (g.phase === 'execute') list = list.filter((c) => moveKey(c.options[0][0]) === moveKey(g.pending));
+  if (g.phase === 'execute') list = list.filter((c) => c.signal || moveKey(c.options[0][0]) === moveKey(g.pending));
   if (!list.length) return;
   const box = $('candidate-buttons');
   box.textContent = '';
   for (const c of list.slice(0, 3)) {
     const b = document.createElement('button');
     b.type = 'button';
+    if (c.signal) {
+      // Kings in the centre, but the camera wasn't sure.
+      b.textContent = `End game: ${g.resultText(c.signal)}`;
+      b.addEventListener('click', () => {
+        hideCandidates();
+        g.proposeResult(c.signal);
+      });
+      box.appendChild(b);
+      continue;
+    }
     const moves = c.options[0];
     b.textContent = moves.map((m) => (c.options.length > 1 ? `${m.from}→${m.to} (promotion)` : m.san)).join(', then ');
     b.addEventListener('click', async () => {
@@ -591,6 +639,9 @@ $('btn-sync-done').addEventListener('click', () => {
   requestResync();
   app.game?.finishSync();
 });
+
+$('btn-result-confirm').addEventListener('click', () => app.game?.confirmResult());
+$('btn-result-cancel').addEventListener('click', () => app.game?.cancelResult());
 
 $('btn-execute-done').addEventListener('click', () => {
   const p = app.game?.pending;
@@ -689,7 +740,9 @@ function pickPromotion() {
 
 let pgnShown = null;
 
-function openPgn({ title, reason, pgn, id = null }) {
+function openPgn({ title, reason, pgn, id = null, finished = false }) {
+  $('pgn-next').hidden = !finished;
+  $('btn-pgn-new').hidden = !finished;
   pgnShown = { title, pgn, id };
   $('pgn-title').textContent = title;
   $('pgn-reason').textContent = reason || '';
@@ -700,6 +753,7 @@ function openPgn({ title, reason, pgn, id = null }) {
 }
 
 $('btn-pgn-close').addEventListener('click', () => $('dlg-pgn').close());
+$('btn-pgn-new').addEventListener('click', () => startNextGame());
 
 $('btn-pgn-copy').addEventListener('click', async () => {
   const text = $('pgn-text').value;

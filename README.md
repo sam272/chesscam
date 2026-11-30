@@ -28,8 +28,17 @@ the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
    it. Against the computer, it says its move out loud and shows an arrow;
    make that move on the board for it. Between two people it just watches,
    checks each move is legal, and can read each move aloud.
-6. Finished games are saved on the phone and can be copied, shared or
-   downloaded as `.pgn`.
+6. To end a game by resignation or agreement, do it on the board the way
+   DGT electronic boards expect: put **both kings on the centre squares**.
+   Both on light squares (d5, e4) = White wins, both on dark squares
+   (d4, e5) = Black wins, one of each = draw. Move any piece that's in the
+   way off the board. The app announces the result it read and waits for a
+   tap on **Confirm result**; putting the kings back cancels it. Checkmate,
+   stalemate and the other draw rules end the game by themselves. (The
+   **End game** / **Resign** button does the same from the screen.)
+7. Finished games are saved on the phone and can be copied, shared or
+   downloaded as `.pgn`. To play again on the same setup, just put the
+   pieces back in the starting position: a new game starts by itself.
 
 If the app can't tell which move was played, it offers the likely options
 to tap. **Enter move** lets you tap a move in on the screen, **Undo** takes
@@ -68,7 +77,9 @@ changed*:
    whose prediction best fits what changed wins, as long as it fits well
    and clearly beats the alternatives. Otherwise the app asks. Between two
    people it also considers pairs of moves, in case the second player moved
-   before the board went still.
+   before the board went still. Kings moved onto the centre squares are
+   checked too, as a result signal; two kings next to each other can't
+   happen in a real game, so it can't be mistaken for a move.
 
 Moves are validated with [chess.js](https://github.com/jhlywa/chess.js),
 the computer is [Stockfish 19](https://github.com/nmrugg/stockfish.js)
@@ -130,6 +141,7 @@ Actions*. Free on public repositories.
 | Validate legal moves | 1 | Done |
 | Automatically record games in PGN | 1 | Done |
 | Two people over the board (app records) | 1+ | Done |
+| DGT-style results (kings in the centre) and auto new game | 1+ | Done |
 | Play online through Lichess | 2 | |
 | Chess.com integration | 2 | Subject to API access |
 | Game analysis and coaching | 3 | |

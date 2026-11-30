@@ -13,15 +13,18 @@
 //   'promotion' the player promoted a pawn; waiting for them to pick the piece
 //   'sync'      the board on screen changed by hand (undo / manual entry);
 //               waiting for the player to confirm the physical board matches
+//   'confirm'   the kings were put in the centre to end the game (the DGT
+//               board convention); waiting for a tap to confirm the result
 //   'over'      game finished
 //
-// Events: 'update' (state changed), 'status' {text, tone}, 'over' {result, reason}
+// Events: 'update' (state changed), 'status' {text, tone}, 'over' {result, reason},
+//         'promotion' {options}, 'proposal' {result, text}
 
 import { Chess } from '../vendor/chessjs/chess.js';
 import { APP_NAME, MATCH, VISION } from './config.js';
 import { LEVELS, fallbackMove } from './engine.js';
 import { describeMove } from './speech.js';
-import { buildCandidates, rankCandidates, decide, moveKey } from './vision/matcher.js';
+import { buildCandidates, rankCandidates, decide, moveKey, kingSignalCandidates } from './vision/matcher.js';
 import { currentGame, gameArchive } from './storage.js';
 
 const pgnDate = (d) =>
@@ -43,6 +46,7 @@ export class Game extends EventTarget {
     this.lastCandidates = [];
     this.result = null;
     this.thinkToken = 0;
+    this.proposal = null; // result waiting for confirmation: { result, prevPhase }
     this.meta = {}; // saved alongside the game (e.g. which camera source)
   }
 
@@ -130,7 +134,7 @@ export class Game extends EventTarget {
 
   /** Is the camera expected to be watching for a move right now? */
   get watching() {
-    return this.phase === 'human' || this.phase === 'execute';
+    return this.phase === 'human' || this.phase === 'execute' || this.phase === 'confirm';
   }
 
   snapshot() {
@@ -219,11 +223,13 @@ export class Game extends EventTarget {
    */
   async onBoardSettled({ change, maxZ, changedCount }) {
     if (!this.watching) return { status: 'ignored', accepted: false };
+    // While a result waits for confirmation, read the board as before it.
+    const phase = this.phase === 'confirm' ? this.proposal.prevPhase : this.phase;
     const fen = this.chess.fen();
     let legal = this.chess.moves({ verbose: true });
     let expectedKey = null;
     let followUps = null;
-    if (this.phase === 'execute' && this.pending) {
+    if (phase === 'execute' && this.pending) {
       expectedKey = moveKey(this.pending);
       // The computer already chose its promotion piece; don't ask about it.
       const promo = this.pending.promotion || '';
@@ -234,10 +240,26 @@ export class Game extends EventTarget {
       // so also consider every move followed by every reply.
       followUps = (m) => new Chess(m.after).moves({ verbose: true });
     }
-    const candidates = buildCandidates(fen, legal, followUps);
+    const candidates = [...buildCandidates(fen, legal, followUps), ...kingSignalCandidates(fen)];
     const ranked = rankCandidates(candidates, change, MATCH);
     const decision = decide({ ranked, maxZ, changedCount }, MATCH, VISION, expectedKey);
     this.lastCandidates = decision.candidates;
+    const signal = decision.status === 'confident' && decision.best.signal ? decision.best.signal : null;
+
+    if (this.phase === 'confirm') {
+      if (decision.status === 'none') {
+        // The kings went back where they were: never mind.
+        this.cancelResult({ quiet: true });
+        return { status: 'none', accepted: false };
+      }
+      if (signal) {
+        if (signal !== this.proposal.result) this.proposeResult(signal, phase);
+        return { status: 'signal', accepted: false };
+      }
+      if (decision.status !== 'confident') return { status: 'ignored', accepted: false };
+      // Kings put back and a real move made instead.
+      this.cancelResult({ quiet: true });
+    }
 
     if (decision.status === 'none') return { status: 'none', accepted: false };
     if (decision.status === 'busy') {
@@ -246,6 +268,11 @@ export class Game extends EventTarget {
     }
     if (decision.status === 'uncertain') {
       return { status: 'uncertain', accepted: false, candidates: decision.candidates };
+    }
+
+    if (signal) {
+      this.proposeResult(signal);
+      return { status: 'signal', accepted: false };
     }
 
     const best = decision.best;
@@ -309,10 +336,55 @@ export class Game extends EventTarget {
     this.promotionChoice?.resolve(piece);
   }
 
+  // ------------------------------------------ result set on the board
+
+  /** "White wins." / "You win." / "Draw." for a result. */
+  resultText(result) {
+    if (result === '1/2-1/2') return 'Draw.';
+    const winner = result === '1-0' ? 'w' : 'b';
+    if (this.vsComputer) return winner === this.playerColor ? 'You win.' : 'The computer wins.';
+    return `${this.sideLabel(winner)} wins.`;
+  }
+
+  /** The kings were put in the centre: ask before ending the game. */
+  proposeResult(result, prevPhase = this.phase) {
+    this.proposal = { result, prevPhase };
+    const text = this.resultText(result);
+    this.setPhase('confirm');
+    this.speaker.say(`Kings in the centre. ${text} Tap confirm to end the game.`);
+    this.status(`Kings in the centre: ${text}`, 'action');
+    this.dispatchEvent(new CustomEvent('proposal', { detail: { result, text } }));
+  }
+
+  confirmResult() {
+    if (this.phase !== 'confirm') return;
+    const { result } = this.proposal;
+    this.proposal = null;
+    this.thinkToken++;
+    this.pending = null;
+    this.finish(result, `Result set on the board. ${this.resultText(result)}`);
+  }
+
+  /** Not ending the game after all. `quiet`: the board already shows why. */
+  cancelResult({ quiet = false } = {}) {
+    if (this.phase !== 'confirm') return;
+    const prev = this.proposal.prevPhase;
+    this.proposal = null;
+    this.setPhase(prev);
+    if (!quiet) {
+      this.status('Put the kings back where they were to carry on.', 'warn');
+    } else if (prev === 'execute') {
+      this.status(`Play for the computer: ${describeMove(this.pending, { instructions: true }).text}`, 'action');
+    } else {
+      this.status(this.vsComputer ? 'Your move' : `${this.sideLabel(this.chess.turn())} to move`);
+    }
+  }
+
   // --------------------------------------------------- manual corrections
 
   /** Player entered a move by tapping the on-screen board. */
   manualMove(from, to, promotion) {
+    if (this.phase === 'confirm') this.cancelResult({ quiet: true });
     if (this.phase !== 'human' && this.phase !== 'execute') return false;
     if (this.phase === 'execute') {
       if (this.pending.from !== from || this.pending.to !== to) return false;
@@ -335,6 +407,7 @@ export class Game extends EventTarget {
    * move (and the computer's reply); between two people, the last move.
    */
   undo() {
+    if (this.phase === 'confirm') this.cancelResult({ quiet: true });
     if (this.phase === 'thinking') this.engine.stop?.();
     this.thinkToken++;
     if (this.phase === 'over') return false;
