@@ -62,7 +62,7 @@ export function kingSignalCandidates(beforeFen) {
       const squares = changedSquares(before, after);
       const result = isLight(a) === isLight(b) ? (isLight(a) ? '1-0' : '0-1') : '1/2-1/2';
       const key = `signal ${[...squares].sort((x, y) => x - y).join(',')}`;
-      if (!groups.has(key)) groups.set(key, { key, squares, options: [], plies: 0, signal: result, from: null, to: null, tall: true });
+      if (!groups.has(key)) groups.set(key, { key, squares, options: [], plies: 0, signal: result, from: null, to: null, tall: true, after });
     }
   }
   return [...groups.values()];
@@ -105,13 +105,14 @@ export function buildCandidates(beforeFen, legal, followUps) {
   const before = placementFromFen(beforeFen);
   const groups = new Map();
   const add = (moves, afterFen) => {
-    const squares = changedSquares(before, placementFromFen(afterFen));
+    const after = placementFromFen(afterFen);
+    const squares = changedSquares(before, after);
     const first = moves[0];
     const key = moves.map((m) => m.from + m.to).join(' ');
     let g = groups.get(key);
     if (!g) {
       const tall = moves.some((m) => m.piece === 'k' || m.piece === 'q');
-      g = { key, squares, options: [], plies: moves.length, from: first.from, to: first.to, tall };
+      g = { key, squares, options: [], plies: moves.length, from: first.from, to: first.to, tall, after };
       groups.set(key, g);
     }
     g.options.push(moves);

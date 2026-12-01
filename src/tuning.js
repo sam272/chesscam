@@ -1,7 +1,12 @@
 // Tuning mode: when the camera isn't sure about a move (or a move it read
 // gets undone), keep a photo of the board before and after, plus what the
 // detector measured and what actually happened, so the detection can be
-// improved from real games.
+// improved from real games. With uploads set up, it also keeps a photo of the
+// board after each move that's confirmed by the next one (kind 'board'):
+// training data for the square classifier (tools/train/).
+//
+// Photos are the ones the move was judged from (vision/boardPhoto.js), so the
+// photo and the measurement always show the same moment.
 //
 // Kept small on the phone: photos are cropped to the board (and the space
 // above it where pieces stand) and capped at 720 px wide as JPEGs, about
@@ -14,17 +19,24 @@
 
 import { makeZip } from './zip.js';
 import { APP_NAME, VISION, MATCH } from './config.js';
-import { SQUARES, cellsToSquares, boardToImage, uprightAt } from './vision/geometry.js';
+import { SQUARES, cellsToSquares } from './vision/geometry.js';
+import { captureBoard, photoBlob } from './vision/boardPhoto.js';
 
 const DB_NAME = 'knightvision-tuning';
 const STORE = 'cases';
 export const MAX_CASES = 40;
 export const MAX_BYTES = 6 * 1024 * 1024;
-const IMAGE_MAX_WIDTH = 720;
 const JPEG_QUALITY = 0.8;
 const RESOLVE_WAIT_MS = 5 * 60 * 1000; // upload unresolved cases after this long
 
 const round = (v, d = 3) => Math.round(v * 10 ** d) / 10 ** d;
+/** Classifier output as { a1: [empty, white, black], ... }. */
+const probsBySquare = (probs) => {
+  if (!probs) return null;
+  const out = {};
+  SQUARES.forEach((s, i) => (out[s] = [round(probs[i * 3], 2), round(probs[i * 3 + 1], 2), round(probs[i * 3 + 2], 2)]));
+  return out;
+};
 const bySquare = (cells, rotation) => {
   if (!cells) return null;
   const sq = cellsToSquares(cells, rotation);
@@ -103,62 +115,48 @@ export class TuningRecorder extends EventTarget {
 
   // ------------------------------------------------------------- photos
 
-  /**
-   * Photo of the board from the camera's full-resolution picture, cropped to
-   * the board plus the space above it where pieces stand.
-   *   corners: board corners in processing-frame pixels
-   */
+  /** A board photo (vision/boardPhoto.js) as a saved snapshot: { blob, width, height, cornersInPhoto }. */
+  async fromPhoto(photo) {
+    if (!photo) return null;
+    const blob = await photoBlob(photo, JPEG_QUALITY);
+    return blob ? { blob, width: photo.width, height: photo.height, cornersInPhoto: photo.cornersInPhoto } : null;
+  }
+
+  /** Photograph the board now (corners in processing-frame pixels). */
   async snapshot(source, corners) {
-    const img = source.kind === 'camera' ? source.video : source.canvas;
-    const fullW = source.kind === 'camera' ? source.video.videoWidth : source.canvas.width;
-    const fullH = source.kind === 'camera' ? source.video.videoHeight : source.canvas.height;
-    if (!fullW || !corners) return null;
-    const k = fullW / source.width; // processing frame -> full picture
-    const H = boardToImage(corners);
-    let lift = 0;
-    for (const [u, v] of [[0.5, 0.5], [7.5, 0.5], [7.5, 7.5], [0.5, 7.5]]) lift = Math.max(lift, uprightAt(H, u, v).up * 1.9);
-    const xs = corners.map((c) => c[0]);
-    const ys = corners.map((c) => c[1]);
-    const pad = 0.04 * (Math.max(...xs) - Math.min(...xs));
-    const x0 = Math.max(0, (Math.min(...xs) - pad) * k);
-    const y0 = Math.max(0, (Math.min(...ys) - lift - pad) * k);
-    const x1 = Math.min(fullW, (Math.max(...xs) + pad) * k);
-    const y1 = Math.min(fullH, (Math.max(...ys) + pad) * k);
-    const scale = Math.min(1, IMAGE_MAX_WIDTH / (x1 - x0));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round((x1 - x0) * scale);
-    canvas.height = Math.round((y1 - y0) * scale);
-    canvas.getContext('2d').drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', JPEG_QUALITY));
-    // Where the board corners are in this photo.
-    const cornersInPhoto = corners.map(([x, y]) => [round((x * k - x0) * scale, 1), round((y * k - y0) * scale, 1)]);
-    return { blob, width: canvas.width, height: canvas.height, cornersInPhoto };
+    return this.fromPhoto(captureBoard(source, corners));
   }
 
   /** The board was just accepted as the reference: remember how it looked. */
-  noteReference(source, corners, fen) {
+  noteReference(source, corners, fen, photo = null) {
     if (!this.enabled || !source) return;
     this.prevRef = this.ref;
-    this.ref = { fen, at: Date.now(), snap: this.snapshot(source, corners).catch(() => null) };
+    const snap = photo ? this.fromPhoto(photo) : this.snapshot(source, corners);
+    this.ref = { fen, at: Date.now(), snap: snap.catch(() => null) };
   }
 
   // -------------------------------------------------------------- cases
 
   /**
    * Save a case. ctx: { source, corners, rotation, detail, candidates, fen,
-   * phase, opponent, cameraLabel, before?, after? }
+   * phase, opponent, cameraLabel, before?, after?, noAfter?, probs?,
+   * explanation? }. before / after: a reference ({ snap }) or a board photo;
+   * by default the current reference and a photo taken now.
    */
   async record(kind, ctx) {
     if (!this.enabled) return null;
     await this.init();
     if (!this.db) return null;
-    const before = await (ctx.before || this.ref)?.snap;
-    const after = ctx.after ? await ctx.after.snap : await this.snapshot(ctx.source, ctx.corners).catch(() => null);
+    const snapOf = async (x) => (!x ? null : x.snap ? x.snap : x.canvas ? this.fromPhoto(x) : null);
+    const before = await snapOf(ctx.before || this.ref).catch(() => null);
+    const after = ctx.noAfter
+      ? null
+      : await (ctx.after ? snapOf(ctx.after) : this.snapshot(ctx.source, ctx.corners)).catch(() => null);
     const id = `${new Date().toISOString().replace(/[:.]/g, '-')}-${kind}`;
     const d = ctx.detail || {};
     const meta = {
       id,
-      kind, // 'unsure' | 'undone' | 'out-of-turn'
+      kind, // 'unsure' | 'undone' | 'out-of-turn' | 'unexplained' | 'board' (fen = what the before photo shows)
       app: APP_NAME,
       createdAt: new Date().toISOString(),
       fen: ctx.fen,
@@ -192,8 +190,11 @@ export class TuningRecorder extends EventTarget {
       })),
       accepted: ctx.accepted || null, // for 'undone': the move the camera read
       outOfTurn: ctx.outOfTurn || null, // for 'out-of-turn': the other side's move it named
+      explanation: ctx.explanation || null, // for 'unexplained': what the player was told
+      model: probsBySquare(ctx.probs), // the square classifier's view of the after photo
+      photoTiming: 'judged', // photos are the frames the move was read from
       config: { VISION, MATCH },
-      outcome: null,
+      outcome: kind === 'board' ? { how: 'confirmed', at: new Date().toISOString() } : null,
     };
     const entry = {
       id,

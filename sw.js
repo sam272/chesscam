@@ -1,6 +1,6 @@
 // Offline support. Network first (so updates arrive right away when online),
 // falling back to the cached copy when offline. Bump VERSION to clear old caches.
-const VERSION = 'knightvision-v6';
+const VERSION = 'knightvision-v7';
 
 const CORE = [
   './',
@@ -29,6 +29,13 @@ const CORE = [
   'src/vision/orientation.js',
   'src/vision/sampler.js',
   'src/vision/tracker.js',
+  'src/vision/boardFit.js',
+  'src/vision/boardPhoto.js',
+  'src/vision/squareModel.js',
+  'models/squares.onnx',
+  'vendor/onnxruntime-web/ort.wasm.min.mjs',
+  'vendor/onnxruntime-web/ort-wasm-simd-threaded.mjs',
+  'vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm',
   'vendor/chessjs/chess.js',
   'vendor/stockfish/stockfish-19-lite-single.js',
   'vendor/stockfish/stockfish-19-lite-single.wasm',

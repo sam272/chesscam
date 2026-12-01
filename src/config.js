@@ -91,3 +91,22 @@ export const MATCH = {
   retries: 2,
   retryFrames: 4,
 };
+
+// Reading moves with the square classifier (src/vision/boardFit.js). Fits are
+// log-probabilities in nats: a margin of 2 means the winning reading is about
+// 7 times as likely as the next. Chosen on real games (tools/train/score.py).
+export const MODEL = {
+  enabled: true, // used for the camera when the model loads; the simulator uses change detection
+  acceptMargin: 2, // the best reading must beat the next by this much
+  expectedMargin: 1, // ... or this much when it's the computer's announced move
+  noneMargin: 1, // "nothing moved" needs to win by this much
+  twoPlyPenalty: 3, // a move and a reply (two players) must fit this much better than one move
+  // A square contradicts a reading when it visibly changed (change detector),
+  // the classifier is sure what's there, and the reading says otherwise. Two
+  // such squares and no legal move fits: say what's wrong instead.
+  changedMin: 0.35,
+  sure: 0.8,
+  contradict: 0.1,
+  unexplainedSquares: 2,
+  seenMin: 0.7, // describe a square as changed when the classifier is at least this sure
+};

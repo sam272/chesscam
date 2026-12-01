@@ -21,10 +21,11 @@
 //         'promotion' {options}, 'proposal' {result, text}
 
 import { Chess } from '../vendor/chessjs/chess.js';
-import { APP_NAME, MATCH, VISION } from './config.js';
+import { APP_NAME, MATCH, MODEL, VISION } from './config.js';
 import { LEVELS, fallbackMove } from './engine.js';
 import { describeMove } from './speech.js';
 import { buildCandidates, rankCandidates, decide, moveKey, kingSignalCandidates } from './vision/matcher.js';
+import { readBoard, explainBoard } from './vision/boardFit.js';
 import { currentGame, gameArchive } from './storage.js';
 
 const pgnDate = (d) =>
@@ -225,7 +226,15 @@ export class Game extends EventTarget {
    * will still take another look at this board if unsure (then a move out of
    * turn isn't called yet).
    */
-  async onBoardSettled({ change, maxChange, changedCount, spill = null, pillar = null, final = true }) {
+  /**
+   * The camera saw the board go still. change / maxChange / changedCount /
+   * spill / pillar: what the change detector measured against the last
+   * accepted board. probs: the square classifier's view of the board
+   * (Float32Array(192), see vision/squareModel.js) when available; it then
+   * decides the move, with the change detector as a tie-break. final: false
+   * while the camera will look again before asking.
+   */
+  async onBoardSettled({ change, maxChange, changedCount, spill = null, pillar = null, final = true, probs = null }) {
     if (!this.watching) return { status: 'ignored', accepted: false };
     // While a result waits for confirmation, read the board as before it.
     const phase = this.phase === 'confirm' ? this.proposal.prevPhase : this.phase;
@@ -246,7 +255,15 @@ export class Game extends EventTarget {
     }
     const candidates = [...buildCandidates(fen, legal, followUps), ...kingSignalCandidates(fen)];
     const ranked = rankCandidates(candidates, change, MATCH, spill, pillar);
-    const decision = decide({ ranked, maxChange, changedCount }, MATCH, VISION, expectedKey);
+    let decision = decide({ ranked, maxChange, changedCount }, MATCH, VISION, expectedKey);
+    let read = null;
+    if (probs && decision.status !== 'none' && decision.status !== 'busy') {
+      const changeKey = decision.status === 'confident' && !decision.best.signal ? decision.best.key : null;
+      read = readBoard({ fen, legal, followUps, probs, expectedKey, changeKey, change }, MODEL);
+      this.lastRead = read;
+      const status = read.status === 'confident' || read.status === 'none' ? read.status : 'uncertain';
+      decision = { status, best: read.best || null, candidates: read.candidates };
+    }
     this.lastCandidates = decision.candidates;
     const signal = decision.status === 'confident' && decision.best.signal ? decision.best.signal : null;
 
@@ -279,9 +296,20 @@ export class Game extends EventTarget {
     }
     if (decision.status === 'uncertain') {
       if (!final) return { status: 'uncertain', accepted: false, candidates: decision.candidates };
+      if (read?.status === 'unexplained') {
+        // No legal move fits what's on the board: say what's wrong.
+        const words = explainBoard(fen, read.seen);
+        const key = `${fen} ${words.text}`;
+        this.status(words.text, 'warn');
+        if (this.lastOutOfTurn !== key) this.speaker.say(words.spoken);
+        this.lastOutOfTurn = key;
+        return { status: 'unexplained', accepted: false, candidates: decision.candidates, explanation: words };
+      }
       // Did the side that ISN'T to move just move? (Two people playing, or
       // the player moving again before making the computer's move.)
-      const wrong = readOutOfTurn(fen, { change, maxChange, changedCount, spill, pillar }, ranked[0]?.cost ?? Infinity);
+      const wrong = read
+        ? read.status === 'out-of-turn' ? read.move : null
+        : readOutOfTurn(fen, { change, maxChange, changedCount, spill, pillar }, ranked[0]?.cost ?? Infinity);
       if (wrong) {
         this.announceOutOfTurn(wrong);
         // The likely moves for the side to move too, in case it's wrong.

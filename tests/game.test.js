@@ -4,6 +4,9 @@ import { test, assert, eq } from './harness.js';
 import { Game } from '../src/game.js';
 import { SQUARES } from '../src/vision/geometry.js';
 import { currentGame } from '../src/storage.js';
+import { placementFromFen } from '../src/vision/matcher.js';
+import { occupancy } from '../src/vision/boardFit.js';
+import { Chess as ChessJs } from '../vendor/chessjs/chess.js';
 
 function fakes(replies) {
   const said = [];
@@ -250,5 +253,69 @@ test('against the computer: moving again before making its move is caught', asyn
   eq(r.status, 'out-of-turn');
   assert(said.some((t) => t.includes('make my move first')), said.join(' | '));
   eq(game.phase, 'execute');
+  game.resign();
+});
+
+// ------------------------------------------------- with the square classifier
+
+
+/** A sure classifier's view of a position (FEN or placement array). */
+function sees(position) {
+  const occ = occupancy(Array.isArray(position) ? position : placementFromFen(position));
+  const probs = new Float32Array(192);
+  for (let i = 0; i < 64; i++) for (let c = 0; c < 3; c++) probs[i * 3 + c] = c === occ[i] ? 0.96 : 0.02;
+  return probs;
+}
+const fenAfter = (fen, ...sans) => {
+  const c = new ChessJs(fen);
+  sans.forEach((s) => c.move(s));
+  return c.fen();
+};
+
+test('with the classifier: a capture the change detector would misread is played right', async () => {
+  const { engine, speaker } = fakes([]);
+  const game = new Game({ engine, speaker });
+  game.start({ opponent: 'person', announceOwnMoves: false });
+  game.chess.load('4kbnr/ppp2ppp/2n5/3rPbB1/P7/R7/1PP1PPPP/3QKBNR w Kk - 0 8');
+  // The change detector sees d1, d5, e5 and part of c1 (it read "Qc1 Rxe5").
+  const change = { ...seen('d1', 'd5', 'e5').change, c1: 0.6 };
+  const r = await game.onBoardSettled({ change, maxChange: 1, changedCount: 4, probs: sees(fenAfter(game.chess.fen(), 'Qxd5')) });
+  eq([r.status, game.chess.history()], ['accepted', ['Qxd5']]);
+  game.resign();
+});
+
+test('with the classifier: an illegal castle is explained out loud on the last look', async () => {
+  const { engine, speaker, said } = fakes([]);
+  const game = new Game({ engine, speaker });
+  game.start({ opponent: 'person', announceOwnMoves: false });
+  game.chess.load('r3kbnr/ppp2ppp/2n5/3NPbB1/P7/8/1PP1PPPP/R2QKBNR b KQkq - 0 6');
+  const board = placementFromFen(game.chess.fen());
+  const idx = (s) => SQUARES.indexOf(s);
+  board[idx('c8')] = 'k';
+  board[idx('d8')] = 'r';
+  board[idx('e8')] = '';
+  board[idx('a8')] = '';
+  const look = { ...seen('a8', 'c8', 'd8', 'e8'), probs: sees(board) };
+  const first = await game.onBoardSettled({ ...look, final: false });
+  eq(first.status, 'uncertain');
+  eq(said, []);
+  const last = await game.onBoardSettled({ ...look, final: true });
+  eq(last.status, 'unexplained');
+  assert(/castle through check/.test(said.join(' ')), said.join(' | '));
+  eq(game.chess.history(), []);
+  // Putting the king and rook back clears it.
+  const back = await game.onBoardSettled({ ...seen(), probs: sees(game.chess.fen()) });
+  eq(back.status, 'none');
+  game.resign();
+});
+
+test('with the classifier: a move out of turn is still called', async () => {
+  const { engine, speaker, said } = fakes([]);
+  const game = new Game({ engine, speaker });
+  game.start({ opponent: 'person', announceOwnMoves: false });
+  const flipped = game.chess.fen().replace(' w ', ' b ');
+  const r = await game.onBoardSettled({ ...seen('e7', 'e5'), probs: sees(fenAfter(flipped, 'e5')), final: true });
+  eq(r.status, 'out-of-turn');
+  assert(said.some((t) => /White's turn/.test(t)), said.join(' | '));
   game.resign();
 });

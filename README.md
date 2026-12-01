@@ -98,9 +98,11 @@ test suite, so a change that misreads a real move fails the tests.
 
 ## How it works
 
-It doesn't try to recognise what each piece looks like. It knows the
-starting position, and after that only needs to notice *which squares
-changed*:
+It knows the starting position, and after that only needs to work out which
+legal move was played. Two things are looked at: *which squares changed*
+(change detection, below), and *what's on each square now* (a small neural
+network that tells empty squares from white and black pieces, step 6). It
+never needs to tell a knight from a bishop:
 
 1. **Find the board.** The points where four squares meet look like an "X"
    of light and dark; a corner detector finds them, and a perspective grid
@@ -145,11 +147,35 @@ changed*:
    both squares. Kings moved onto the centre squares are
    checked too, as a result signal; two kings next to each other can't
    happen in a real game, so it can't be mistaken for a move.
+6. **Read the squares (camera only).** When something changed, the still
+   board is photographed at full resolution and every square is cut out
+   with the column of picture above it, where a piece standing on it shows.
+   A small network (MobileNetV3-small, 6 MB, trained on real games with
+   `tools/train/`) says for each square how likely it is to be empty, white
+   or black; it runs in the browser with ONNX Runtime Web in about a quarter
+   of a second. Every legal move leaves a different pattern of empty / white
+   / black, so the move whose pattern fits best wins if it clearly beats the
+   next (by a factor of about 7). This is what tells a capture from the
+   reverse capture (Qb3xb8 and ...Rb8xb3 change the same squares), and
+   "Qxd5" from "Qc1, then Rxe5". It also considers the other side's moves (a
+   move out of turn), a move and a reply between two people, and "nothing
+   moved". When two moves leave the same pattern on the squares it can see
+   clearly, the change detector's reading breaks the tie. When no legal move
+   fits (at least two squares that visibly changed say otherwise), the app
+   says what's wrong instead of guessing: two pieces moved, castling through
+   or out of check, a piece in the way, or the board out of step with the
+   game. If the model can't load, change detection alone is used, as before;
+   the simulator always uses change detection.
 
 Moves are validated with [chess.js](https://github.com/jhlywa/chess.js),
 the computer is [Stockfish 19](https://github.com/nmrugg/stockfish.js)
 (single-threaded "lite" WebAssembly build, about 1.9 MB) at ten strength
-levels, and speech uses the browser's built-in voices.
+levels, and speech uses the browser's built-in voices: the most natural
+English voice on the device is picked (iOS's joke voices are left out), and
+can be changed on the start screen. On iPhone, downloading a *Premium* or
+*Enhanced* voice (Settings → Accessibility → Spoken Content → Voices) makes
+the biggest difference. The square classifier runs on
+[ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.20.1 (MIT).
 
 ## Project layout
 
@@ -163,9 +189,12 @@ src/storage.js             settings, calibration, saved games (localStorage)
 src/tuning.js, src/zip.js  tuning mode: saving, sharing and uploading misread moves
 src/sources/camera.js      phone camera
 src/sources/simulator.js   pretend camera for testing without a board
-src/vision/                board finding, geometry, sampling, change detection, move matching
+src/vision/                board finding, geometry, sampling, change detection, move matching,
+                           square classifier (squareModel.js, boardFit.js, boardPhoto.js)
+models/squares.onnx        the square classifier (from tools/train/)
+tools/train/               training the square classifier on tuning photos
 src/ui/                    camera overlay and the on-screen board
-vendor/                    chess.js and Stockfish, unmodified
+vendor/                    chess.js, Stockfish and ONNX Runtime Web, unmodified
 tests/                     in-browser tests (open tests/index.html)
 sw.js, manifest.webmanifest  offline support / installable app
 ```
@@ -200,6 +229,22 @@ people.
 
 The camera needs HTTPS, so to try it on a phone, push to `main` and use the
 GitHub Pages site.
+
+### Retraining the square classifier
+
+The classifier learns from tuning-mode photos (see `tools/train/README.md`):
+
+```bash
+tools/pull_tuning.sh
+python3 -m venv .venv && .venv/bin/pip install -r tools/train/requirements.txt
+.venv/bin/python tools/train/train.py     # tests each game held out, then writes models/squares.onnx
+.venv/bin/python tools/train/score.py     # how the held-out models would have read each move
+```
+
+What really happened in a case (when the photos show something the app
+didn't know, like a misread or a board out of step) goes in
+`tools/train/labels.json`. Crops are cut the same way in `data.py` and
+`squareModel.js`; a test checks they agree.
 
 ## Deploying
 

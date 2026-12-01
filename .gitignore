@@ -3,3 +3,7 @@
 
 # Tuning photos pulled from the private tuning repo (never commit: they show the room)
 tuning-data/
+
+# Training scratch (tools/train/)
+__pycache__/
+tools/train/heldout.pkl

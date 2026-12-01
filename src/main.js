@@ -2,7 +2,7 @@
 // the vision code and the game.
 
 import { Chess } from '../vendor/chessjs/chess.js';
-import { APP_NAME, VISION, MATCH } from './config.js';
+import { APP_NAME, VISION, MATCH, MODEL } from './config.js';
 import { Engine, LEVELS } from './engine.js';
 import { Speaker, voiceLabel } from './speech.js';
 import { Game } from './game.js';
@@ -18,6 +18,8 @@ import { moveKey, placementFromFen } from './vision/matcher.js';
 import { BoardSearch } from './vision/boardFinder.js';
 import { Viewport } from './ui/viewport.js';
 import { BoardView } from './ui/boardView.js';
+import { SquareModel } from './vision/squareModel.js';
+import { captureBoard } from './vision/boardPhoto.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE_NAME = ['at the bottom', 'on the left', 'at the top', 'on the right'];
@@ -52,6 +54,8 @@ const app = {
   autoFind: null, // board search in progress: { manual, at, search }
   cornerNote: '', // extra advice shown with the calibration status
   wakeLock: null,
+  model: new SquareModel(), // the square classifier; loads when a camera game starts
+  lastPhoto: null, // the board photo the last move was read from
 };
 
 app.speaker = new Speaker({ voiceURI: app.settings.voiceURI });
@@ -204,6 +208,7 @@ async function useSource(kind) {
   app.source = kind === 'simulator' ? new SimulatedBoard({ azimuth: 270, elevation: 50, style: 'wood' }) : new CameraSource();
   await app.source.start({ deviceId: app.settings.cameraId, label: app.settings.cameraLabel });
   if (kind === 'camera') {
+    if (MODEL.enabled) app.model.load();
     rememberCamera();
     if (app.settings.zoom && app.source.zoomRange) await app.source.setZoom(app.settings.zoom);
   }
@@ -627,7 +632,7 @@ function renderGame() {
   // Choices belong to one position and phase; drop them once either moves on.
   if ((s.phase !== 'human' && s.phase !== 'execute') || (app.candidates && app.candidates.fen !== s.fen)) {
     // (An undone-move case waits for the move that's actually played next.)
-    if (app.candidates && app.candidates.fen !== s.fen && (app.tuningCaseKind === 'unsure' || app.tuningCaseKind === 'out-of-turn')) {
+    if (app.candidates && app.candidates.fen !== s.fen && ['unsure', 'out-of-turn', 'unexplained'].includes(app.tuningCaseKind)) {
       resolveTuning({ how: 'moved-on', move: s.history.at(-1)?.lan });
     }
     hideCandidates();
@@ -660,10 +665,30 @@ function requestResync() {
   app.tracker.requestEvaluation();
 }
 
-/** Accept a still board as the reference (and, in tuning mode, photograph it). */
-function setReference(features) {
+/**
+ * Accept a still board as the reference (and, in tuning mode, keep its photo:
+ * the one the move was read from, when there is one).
+ */
+function setReference(features, photo = null) {
   app.tracker.setReference(features);
-  tuning.noteReference(app.source, viewport.corners, app.game?.chess.fen());
+  tuning.noteReference(app.source, viewport.corners, app.game?.chess.fen(), photo);
+}
+
+/**
+ * Photograph the still board and run the square classifier on it, when the
+ * camera is in use and the model is loaded. Returns { photo, probs } or null.
+ */
+async function readSquares() {
+  if (!MODEL.enabled || app.source?.kind !== 'camera' || !app.model.ready) return null;
+  const photo = captureBoard(app.source, viewport.corners);
+  if (!photo) return null;
+  try {
+    const probs = await app.model.classify(photo, app.rotation);
+    return probs ? { photo, probs } : null;
+  } catch (err) {
+    console.warn('Square classifier failed', err);
+    return null;
+  }
 }
 
 // ------------------------------------------------------------ tuning mode
@@ -703,6 +728,11 @@ async function handleSettled(detail) {
   app.handling = true;
   try {
     const change = cellsToSquares(detail.change, app.rotation);
+    // Something changed (and not a hand over half the board): see what's on
+    // each square.
+    const seen = detail.maxChange >= 0.5 && detail.changedCount <= VISION.maxChangedSquares ? await readSquares() : null;
+    app.lastPhoto = seen?.photo || null;
+    app.lastProbs = seen?.probs || null;
     const res = await app.game.onBoardSettled({
       change,
       maxChange: detail.maxChange,
@@ -711,9 +741,15 @@ async function handleSettled(detail) {
       pillar: detail.pillarChange ? cellsToSquares(detail.pillarChange, app.rotation) : null,
       // Moves out of turn are only called once the camera has looked again.
       final: !(detail.attempt < MATCH.retries),
+      probs: seen?.probs || null,
     });
     if (res.accepted) {
-      setReference(detail.features);
+      // In tuning mode with uploads on, the board before this move is now
+      // known to be right: keep its photo as training data.
+      if (tuning.enabled && tuning.canUpload && tuning.ref?.fen === fenBefore) {
+        tuning.record('board', tuningContext({ fen: fenBefore, before: tuning.ref, noAfter: true }));
+      }
+      setReference(detail.features, seen?.photo);
       resolveTuning({ how: 'camera-read-later', move: res.played });
       // Kept in case this read turns out wrong and gets undone.
       app.lastCameraMove = tuning.enabled
@@ -724,6 +760,7 @@ async function handleSettled(detail) {
             accepted: res.played,
             before: tuning.prevRef,
             after: tuning.ref,
+            probs: seen?.probs || null,
             plies: app.game.chess.history().length,
           }
         : null;
@@ -742,6 +779,10 @@ async function handleSettled(detail) {
         resolveTuning({ how: 'out-of-turn', move: res.move.from + res.move.to });
       }
       showCandidates(res.candidates || [], detail, { outOfTurn: res.move });
+    } else if (res.status === 'unexplained') {
+      // No legal move fits the board; the game has said why. Still offer the
+      // closest moves, in case the camera got it wrong.
+      showCandidates(res.candidates || [], detail, { unexplained: res.explanation });
     } else if (res.status === 'uncertain' || res.status === 'busy') {
       // Look again a moment later (more frames averaged, exposure settled)
       // before asking.
@@ -758,15 +799,15 @@ async function handleSettled(detail) {
  * shown, until the player picks, a move is read, or the pieces go back; it
  * isn't rebuilt while the player might be reaching for it.
  */
-function showCandidates(candidates, detail = null, { outOfTurn = null } = {}) {
+function showCandidates(candidates, detail = null, { outOfTurn = null, unexplained = null } = {}) {
   const g = app.game;
   if (!g || !g.watching) return;
-  const mode = outOfTurn ? 'out-of-turn' : 'unsure';
+  const mode = outOfTurn ? 'out-of-turn' : unexplained ? 'unexplained' : 'unsure';
   let list = candidates;
   if (g.phase === 'execute') list = list.filter((c) => c.signal || moveKey(c.options[0][0]) === moveKey(g.pending));
   list = list.slice(0, 3);
   if (!list.length) {
-    if (outOfTurn) hideCandidates();
+    if (outOfTurn || unexplained) hideCandidates();
     return;
   }
   const fen = g.chess.fen();
@@ -825,15 +866,23 @@ function showCandidates(candidates, detail = null, { outOfTurn = null } = {}) {
   });
   box.appendChild(none);
   app.candidates = { key, fen, mode };
-  $('candidates-title').textContent = outOfTurn ? 'Or was it one of these?' : 'Which move was that?';
+  $('candidates-title').textContent = mode === 'unsure' ? 'Which move was that?' : 'Or was it one of these?';
   $('candidates').hidden = false;
   if (!shown || prevMode !== mode) {
-    // (A move out of turn has already been announced.)
-    if (!outOfTurn) app.speaker.say("I'm not sure which move that was.");
+    // (A move out of turn or an illegal board has already been announced.)
+    if (mode === 'unsure') app.speaker.say("I'm not sure which move that was.");
     if (tuning.enabled) {
       app.tuningCase = tuning.record(
         mode,
-        tuningContext({ detail, candidates, fen, outOfTurn: outOfTurn && outOfTurn.from + outOfTurn.to }),
+        tuningContext({
+          detail,
+          candidates,
+          fen,
+          outOfTurn: outOfTurn && outOfTurn.from + outOfTurn.to,
+          explanation: unexplained?.text,
+          after: app.lastPhoto,
+          probs: app.lastProbs,
+        }),
       );
       app.tuningCaseKind = mode;
     }
@@ -862,7 +911,7 @@ $('btn-undo').addEventListener('click', () => {
     // misread. Whatever is played next from there tells us the real move.
     app.tuningCase = tuning.record(
       'undone',
-      tuningContext({ detail: last.detail, candidates: last.candidates, fen: last.fen, accepted: last.accepted, before: last.before, after: last.after }),
+      tuningContext({ detail: last.detail, candidates: last.candidates, fen: last.fen, accepted: last.accepted, before: last.before, after: last.after, probs: last.probs }),
     );
     app.tuningCaseKind = 'undone';
   }
