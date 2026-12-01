@@ -131,5 +131,5 @@ export const MODEL = {
 // app posts each case to a small relay (tools/relay/), which holds the
 // storage credentials. Empty: sharing isn't offered.
 export const SHARING = {
-  relayUrl: '',
+  relayUrl: 'https://knightvision-relay.sam272.workers.dev',
 };
