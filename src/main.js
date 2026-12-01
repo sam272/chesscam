@@ -670,7 +670,7 @@ function requestResync() {
 }
 
 /**
- * Accept a still board as the reference (and, in tuning mode, keep its photo:
+ * Accept a still board as the reference (and, when photos are kept, keep its photo:
  * the one the move was read from, when there is one).
  */
 function setReference(features, photo = null) {
@@ -701,8 +701,8 @@ async function readSquares() {
  * When a game starts from the starting position, check that the square
  * classifier clearly sees it: 32 pieces of known colour and 32 empty squares,
  * in this player's set, light and camera angle. If it doesn't, warn (the game
- * works the same either way), and keep the photo in tuning mode or when
- * sharing: a set the model doesn't know is exactly what it needs to learn.
+ * works the same either way), and keep the photo when sharing or keeping
+ * photos: a set the model doesn't know is exactly what it needs to learn.
  */
 async function selfCheck() {
   hideSelfCheck();
@@ -745,6 +745,7 @@ function hideSelfCheck() {
 $('btn-check-ok').addEventListener('click', hideSelfCheck);
 $('btn-check-share').addEventListener('click', () => {
   app.settings.share = true;
+  app.settings.tuning = false;
   settingsStore.save(app.settings);
   applyTuningSettings();
   recordSelfCheck();
@@ -755,7 +756,7 @@ $('btn-check-share').addEventListener('click', () => {
 // Handy for trying the self-check from the browser console.
 app.runSelfCheck = selfCheck;
 
-// ------------------------------------------------------------ tuning mode
+// -------------------------------------------------- photos (see tuning.js)
 
 const tuning = new TuningRecorder();
 
@@ -808,7 +809,7 @@ async function handleSettled(detail) {
       probs: seen?.probs || null,
     });
     if (res.accepted) {
-      // In tuning mode with uploads on, the board before this move is now
+      // When sharing, the board before this move is now
       // known to be right: keep its photo as training data.
       if (tuning.enabled && tuning.canUpload && tuning.ref?.fen === fenBefore) {
         tuning.record('board', tuningContext({ fen: fenBefore, before: tuning.ref, noAfter: true }));
@@ -1211,17 +1212,7 @@ function tick() {
   }
 }
 
-// ============================================================= tuning UI
-
-// The access token is kept apart from the other settings and never shown again.
-const TOKEN_KEY = 'knightvision.tuningToken';
-const readToken = () => {
-  try {
-    return localStorage.getItem(TOKEN_KEY) || '';
-  } catch {
-    return '';
-  }
-};
+// ===================================================== sharing photos UI
 
 /**
  * A random ID for this phone's shared photos: no name or account, just a way
@@ -1242,14 +1233,33 @@ function contributorId() {
   }
 }
 
+/**
+ * Before the relay, a phone could upload with its own GitHub token. Such a
+ * phone shares through the relay now, and the token is wiped from it.
+ */
+function retireUploadToken() {
+  try {
+    const key = 'knightvision.tuningToken';
+    const had = !!localStorage.getItem(key);
+    localStorage.removeItem(key);
+    if (had) Object.assign(app.settings, { share: true, tuning: false });
+    if (had || 'tuningRepo' in app.settings) {
+      delete app.settings.tuningRepo;
+      settingsStore.save(app.settings);
+    }
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 /** Sharing is on only when the player chose it and there's a relay to send to. */
 const sharing = () => !!(app.settings.share && SHARING.relayUrl);
+/** Keeping photos on the phone to share by hand (settings.tuning; not while sharing). */
+const keeping = () => !!app.settings.tuning && !sharing();
 
 function applyTuningSettings() {
   tuning.configure({
-    enabled: app.settings.tuning || sharing(),
-    repo: app.settings.tuningRepo,
-    token: readToken(),
+    enabled: sharing() || keeping(),
     relay: sharing() ? SHARING.relayUrl : '',
     contributor: contributorId(),
   });
@@ -1260,65 +1270,47 @@ async function refreshTuningUi() {
   $('share-section').hidden = !SHARING.relayUrl;
   $('opt-share').checked = sharing();
   $('share-id').textContent = contributorId() || '(not available)';
-  $('opt-tuning').checked = !!app.settings.tuning;
-  if (document.activeElement !== $('opt-tuning-repo')) $('opt-tuning-repo').value = app.settings.tuningRepo || '';
-  $('opt-tuning-token').placeholder = readToken() ? 'Saved (paste a new one to replace it)' : 'github_pat_…';
+  $('opt-keep').checked = keeping();
+  if (!SHARING.relayUrl || keeping()) $('keep-section').open = true;
   // (Open the store first: on start-up the count would otherwise read as nothing.)
   const st = await tuning.init().then(() => tuning.stats()).catch(() => ({ count: 0, bytes: 0, uploaded: 0 }));
   const mb = (b) => (b / 1e6).toFixed(1);
-  $('tuning-stats').textContent =
-    (st.count ? `${st.count} move${st.count === 1 ? '' : 's'} saved on this phone (${mb(st.bytes)} MB).` : 'Nothing saved on this phone.') +
-    (st.uploaded ? ` ${st.uploaded} uploaded so far.` : '');
+  const moves = (n) => `${n} move${n === 1 ? '' : 's'}`;
+  const where = sharing() ? 'waiting to upload' : 'saved on this phone';
+  $('tuning-stats').textContent = [
+    st.count ? `${moves(st.count)} ${where} (${mb(st.bytes)} MB).` : '',
+    st.uploaded ? `${moves(st.uploaded)} shared so far. Thank you!` : '',
+  ].join(' ').trim();
   $('btn-tuning-export').disabled = !st.count;
   $('btn-tuning-clear').disabled = !st.count;
-  const label = app.settings.tuning ? 'Tuning' : 'Sharing';
+  const label = sharing() ? 'Sharing' : 'Saving photos';
   $('tuning-pill').hidden = !tuning.enabled;
-  $('tuning-pill').title = app.settings.tuning ? 'Tuning mode is on' : 'Sharing board photos';
+  $('tuning-pill').title = sharing() ? 'Sharing board photos' : 'Keeping board photos on this phone';
   $('tuning-pill').textContent = st.count ? `${label} · ${st.count}` : label;
 }
 
 tuning.addEventListener('change', refreshTuningUi);
 
+// Sharing and keeping photos by hand are either/or.
 $('opt-share').addEventListener('change', (e) => {
   app.settings.share = e.target.checked;
+  if (e.target.checked) app.settings.tuning = false;
   settingsStore.save(app.settings);
   applyTuningSettings();
 });
-$('opt-tuning').addEventListener('change', (e) => {
+$('opt-keep').addEventListener('change', (e) => {
   app.settings.tuning = e.target.checked;
+  if (e.target.checked) app.settings.share = false;
   settingsStore.save(app.settings);
   applyTuningSettings();
-});
-$('opt-tuning-repo').addEventListener('change', (e) => {
-  app.settings.tuningRepo = e.target.value.trim();
-  settingsStore.save(app.settings);
-  applyTuningSettings();
-});
-$('opt-tuning-token').addEventListener('change', (e) => {
-  const value = e.target.value.trim();
-  e.target.value = '';
-  if (!value) return;
-  try {
-    localStorage.setItem(TOKEN_KEY, value);
-  } catch {
-    /* storage unavailable */
-  }
-  applyTuningSettings();
-});
-$('btn-tuning-check').addEventListener('click', async () => {
-  $('tuning-conn').textContent = 'Checking…';
-  const r = await tuning.checkConnection();
-  $('tuning-conn').textContent = r.message;
-  $('tuning-conn').className = `small ${r.ok ? '' : 'error'}`;
-  if (r.ok) tuning.uploadPending();
 });
 $('btn-tuning-export').addEventListener('click', async () => {
   const blob = await tuning.exportZip();
   if (!blob) return;
-  const name = `knightvision-tuning-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`;
+  const name = `knightvision-photos-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`;
   const file = new File([blob], name, { type: 'application/zip' });
   if (navigator.canShare?.({ files: [file] })) {
-    navigator.share({ files: [file], title: `${APP_NAME} tuning data` }).catch(() => {});
+    navigator.share({ files: [file], title: `${APP_NAME} board photos` }).catch(() => {});
   } else {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(file);
@@ -1328,7 +1320,7 @@ $('btn-tuning-export').addEventListener('click', async () => {
   }
 });
 $('btn-tuning-clear').addEventListener('click', async () => {
-  if (confirm('Delete the saved tuning moves from this phone? This can’t be undone.')) await tuning.clear();
+  if (confirm('Delete the saved photos from this phone? This can’t be undone.')) await tuning.clear();
 });
 
 // Upload anything waiting when the app comes back, goes online, or every minute.
@@ -1374,6 +1366,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 refreshHome();
+retireUploadToken();
 applyTuningSettings();
 show('home');
 

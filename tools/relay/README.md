@@ -1,6 +1,6 @@
 # Photo relay
 
-Lets other players share tuning photos with one checkbox: no GitHub account and no token on their phone. The app posts each case to this small Cloudflare Worker ([worker.js](worker.js)). The Worker checks it and commits it to the private tuning repo with its own token, in the same layout as direct uploads (`cases/<day>/<id>/`). So `tools/pull_tuning.sh`, the case viewer and `tools/train/` work unchanged.
+Lets other players share tuning photos with one checkbox: no GitHub account and no token on their phone. The app posts each case to this small Cloudflare Worker ([worker.js](worker.js)). The Worker checks it and commits it to the private tuning repo with its own token, in the layout the tools read (`cases/<day>/<id>/`). So `tools/pull_tuning.sh`, the case viewer and `tools/train/` work unchanged.
 
 The sharing option only appears in the app once `SHARING.relayUrl` in [src/config.js](../../src/config.js) is set.
 

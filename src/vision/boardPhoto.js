@@ -1,7 +1,7 @@
 // A photo of the board from the camera's full-resolution picture, cropped to
 // the board plus the space above it where pieces stand. The square classifier
-// reads these, and tuning mode saves them (so what's saved is exactly what was
-// judged).
+// reads these, and the photos players share are these too (so what's saved is
+// exactly what was judged).
 
 import { boardToImage, uprightAt } from './geometry.js';
 

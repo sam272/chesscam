@@ -1,4 +1,4 @@
-// Tuning mode: saving cases, limits, sharing as .zip, uploading.
+// Board photos (tuning.js): saving cases, limits, sharing as .zip, uploading through the relay.
 
 import { test, assert, eq } from './harness.js';
 import { TuningRecorder } from '../src/tuning.js';
@@ -49,7 +49,7 @@ test('an unsure move is saved with cropped photos, small enough, and its outcome
   assert(Object.keys(c.meta.detector.change).length === 64, 'per-square change saved');
 });
 
-test('nothing is saved when tuning mode is off', async () => {
+test('nothing is saved unless the player shares or keeps photos', async () => {
   const t = await fresh();
   t.configure({ enabled: false });
   const { sim, corners } = setup();
@@ -67,34 +67,6 @@ test('storage is capped: the oldest cases go first', async () => {
   }
   const kept = (await t.all()).map((c) => c.meta.fen).sort();
   eq(kept, ['p2', 'p3', 'p4']);
-});
-
-test('upload sends photos and data to the repo, then frees the phone', async () => {
-  const t = await fresh();
-  const { sim, corners } = setup();
-  t.noteReference(sim, corners, 'start');
-  const id = await t.record('unsure', { source: sim, corners, rotation: 0, detail: detail(), candidates: [], fen: 'start' });
-  const sent = [];
-  const realFetch = window.fetch;
-  window.fetch = async (url, init) => {
-    sent.push({ url, method: init?.method || 'GET', auth: init?.headers?.Authorization, body: init?.body ? JSON.parse(init.body) : null });
-    return new Response('{}', { status: 201 });
-  };
-  try {
-    t.configure({ enabled: true, repo: 'someone/knightvision-tuning', token: 'test-token' });
-    await t.resolve(id, { how: 'entered', move: 'b1c3' });
-    for (let i = 0; i < 50 && (await t.all()).length; i++) await new Promise((r) => setTimeout(r, 20));
-  } finally {
-    window.fetch = realFetch;
-  }
-  const puts = sent.filter((s) => s.method === 'PUT');
-  eq(puts.map((p) => p.url.split('/').pop()), ['before.jpg', 'after.jpg', 'case.json']);
-  assert(puts.every((p) => p.url.includes('/repos/someone/knightvision-tuning/contents/cases/')), puts[0]?.url);
-  assert(puts.every((p) => p.auth === 'Bearer test-token'), 'token sent as auth header');
-  const json = JSON.parse(atob(puts[2].body.content));
-  eq(json.outcome.move, 'b1c3');
-  assert(!JSON.stringify(json).includes('test-token'), 'token never written into the data');
-  eq((await t.all()).length, 0, 'deleted from the phone after upload');
 });
 
 /** Record one case, then upload it through a stand-in relay that answers with `status`. */

@@ -45,9 +45,8 @@ export const DEFAULT_SETTINGS = {
   announceOwnMoves: true,
   voiceURI: null, // spoken voice; null = the best one available
   showDebug: false,
-  tuning: false, // tuning mode (see tuning.js)
-  tuningRepo: '',
-  share: false, // share board photos through the relay (config.js SHARING)
+  share: false, // share board photos through the relay (config.js SHARING; tuning.js)
+  tuning: false, // keep photos on the phone to share by hand instead (tuning.js)
   cameraId: null, // chosen camera/lens, remembered between visits
   cameraLabel: '',
   zoom: null,

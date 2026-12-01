@@ -71,41 +71,33 @@ perspective that you can play on with the mouse.
 ## Sharing photos
 
 The piece recognition learned from one chess set. To help it learn others,
-players can tick **Share board photos** under *Help improve KnightVision* on
-the home screen (or tap **Share photos of this set** on the self-check
-warning). The app then sends the same photos and measurements as tuning
-mode, below, to the developer's private storage through a small relay
-([tools/relay/](tools/relay/README.md)), with no account or token: a photo
-after each move, and before and after any move the camera wasn't sure
-about. Each case carries a random photo ID (shown in the app) instead of
-any name, so a player's photos can be grouped, or deleted if they ask. The
-option only appears once the relay is set up (`SHARING.relayUrl` in
+players tick **Share board photos** under *Help improve KnightVision* on the
+home screen (or tap **Share photos of this set** on the self-check
+warning). No account or token is needed: the app sends each case to a small
+relay ([tools/relay/](tools/relay/README.md)), which stores it in the
+developer's private repo. A case is:
+
+- a photo of the board, cropped to the board and the pieces on it: at the
+  start of each game (the self-check), after each move the next one
+  confirmed, and before and after any move the camera wasn't sure about,
+  read out of turn, or read and then undone;
+- what the detector and the classifier measured (how much each square
+  changed, the candidate moves and their scores, the camera angle and board
+  corners);
+- what the move really was (the one tapped, entered, or played next);
+- a random photo ID (shown in the app) instead of any name, so a player's
+  photos can be grouped, or deleted if they ask; and the phone and browser
+  type.
+
+Cases wait on the phone until they're complete (at most 40, 6 MB, oldest
+dropped first), then upload and are deleted from the phone. Each becomes
+`cases/<date>/<id>/before.jpg`, `after.jpg` and `case.json` in the repo.
+Nothing is kept while sharing is off. Players who'd rather send photos
+themselves can choose **Keep photos on this phone** instead (the self-check
+and the moves the camera wasn't sure about) and send them as one .zip.
+
+The option only appears while the relay is set up (`SHARING.relayUrl` in
 `src/config.js`).
-
-## Tuning mode
-
-To help improve the detection on your board, turn on **Tuning mode** on the
-home screen. Whenever the camera isn't sure about a move, says a move was
-made out of turn, or reads a move that you then undo, the app keeps:
-
-- a photo of the board before and after, cropped to the board,
-- what the detector measured (how much each square changed, the candidate
-  moves and their scores, the camera angle and board corners),
-- what the move really was (the one you tapped, entered, or played next).
-
-It also keeps the photo from the self-check at the start of each game, with
-what the classifier saw on each square of the starting position.
-
-It's kept small: about 150 KB per move, at most 40 moves (6 MB) on the phone,
-oldest dropped first, nothing at all while tuning mode is off.
-
-**Share saved moves (.zip)** sends them all as one file (AirDrop works).
-Or have them upload automatically to a **private** GitHub repo: create a
-fine-grained access token with *Contents: read and write* on that one repo,
-and paste it, with the repo name, under *Upload automatically*. The token
-stays on the phone, and moves are deleted from the phone once uploaded.
-Each move becomes `cases/<date>/<id>/before.jpg`, `after.jpg` and
-`case.json` in the repo.
 
 To look at them: `tools/pull_tuning.sh` pulls the cases into `tuning-data/`
 (ignored by git, so the photos never end up in this public repo), and
@@ -213,7 +205,7 @@ src/game.js                turns, engine, PGN, game over
 src/engine.js              Stockfish in a Web Worker (+ tiny fallback player)
 src/speech.js              moves to words, text-to-speech
 src/storage.js             settings, calibration, saved games (localStorage)
-src/tuning.js, src/zip.js  tuning mode and sharing: saving, zipping and uploading photos
+src/tuning.js, src/zip.js  board photos: saving, sharing (relay) and zipping
 src/sources/camera.js      phone camera
 src/sources/simulator.js   pretend camera for testing without a board
 src/vision/                board finding, geometry, sampling, change detection, move matching,

@@ -1,9 +1,10 @@
-// Tuning mode: when the camera isn't sure about a move (or a move it read
-// gets undone), keep a photo of the board before and after, plus what the
-// detector measured and what actually happened, so the detection can be
-// improved from real games. With uploads set up, it also keeps a photo of the
-// board after each move that's confirmed by the next one (kind 'board'):
-// training data for the square classifier (tools/train/).
+// Photos for improving KnightVision. When the camera isn't sure about a move
+// (or a move it read gets undone, or a move is out of turn or illegal), keep
+// a photo of the board before and after, plus what the detector measured and
+// what actually happened. When sharing, also keep a photo of the board after
+// each move that's confirmed by the next one (kind 'board'), and the
+// self-check photo when a game starts (kind 'selfcheck'): training data for
+// the square classifier (tools/train/).
 //
 // Photos are the ones the move was judged from (vision/boardPhoto.js), so the
 // photo and the measurement always show the same moment.
@@ -11,14 +12,15 @@
 // Kept small on the phone: photos are cropped to the board (and the space
 // above it where pieces stand) and capped at 720 px wide as JPEGs, about
 // 150 KB per saved move; at most MAX_CASES / MAX_BYTES are kept, oldest
-// dropped first. Nothing is stored while tuning mode is off.
+// dropped first. Nothing is stored unless the player shares photos or chose
+// to keep them on the phone.
 //
-// Cases are kept in IndexedDB on this device. They can be shared as one .zip,
-// uploaded to a private GitHub repo (with a token the player creates), or,
-// for players who chose to share photos, sent to the KnightVision relay
-// (tools/relay/), which needs no account. A case is deleted from the phone
-// once it's uploaded. Each case carries a random contributor ID (no name or
-// account), so one player's photos can be grouped, or deleted on request.
+// Cases are kept in IndexedDB on this device. When sharing, each one is sent
+// to the KnightVision relay (tools/relay/, no account needed) and deleted
+// from the phone once it's stored. Players who'd rather share by hand can
+// keep them on the phone and send them as one .zip. Each case carries a
+// random contributor ID (no name or account), so one player's photos can be
+// grouped, or deleted on request.
 
 import { makeZip } from './zip.js';
 import { APP_NAME, VISION, MATCH } from './config.js';
@@ -88,8 +90,6 @@ export class TuningRecorder extends EventTarget {
     this.maxCases = maxCases;
     this.maxBytes = maxBytes;
     this.enabled = false;
-    this.repo = '';
-    this.token = '';
     this.relay = ''; // the relay's URL, when this player shares photos
     this.contributor = '';
     this.db = null;
@@ -107,22 +107,16 @@ export class TuningRecorder extends EventTarget {
     }
   }
 
-  configure({ enabled, repo, token, relay, contributor }) {
+  /** enabled: keep photos at all. relay: share them (upload) there. */
+  configure({ enabled, relay, contributor }) {
     this.enabled = !!enabled;
-    this.repo = (repo || '').trim().replace(/^https:\/\/github.com\//, '').replace(/\/$/, '');
-    this.token = (token || '').trim();
     this.relay = (relay || '').trim();
     this.contributor = contributor || '';
     if (this.enabled) this.init().then(() => this.uploadPending());
   }
 
-  /** Uploading straight to the player's own GitHub repo (it wins over the relay). */
-  get direct() {
-    return !!(this.repo && this.token);
-  }
-
   get canUpload() {
-    return this.direct || !!this.relay;
+    return !!this.relay;
   }
 
   // ------------------------------------------------------------- photos
@@ -288,52 +282,6 @@ export class TuningRecorder extends EventTarget {
 
   // ---------------------------------------------------------- uploading
 
-  async api(path, init = {}) {
-    const res = await fetch(`https://api.github.com/repos/${this.repo}${path}`, {
-      ...init,
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${this.token}`,
-        'X-GitHub-Api-Version': '2022-11-28',
-        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-      },
-    });
-    return res;
-  }
-
-  /** Can we write to the repo? Returns a short message. */
-  async checkConnection() {
-    if (!this.canUpload) return { ok: false, message: 'Add the repo and token first.' };
-    try {
-      const res = await this.api('');
-      if (res.status === 404) return { ok: false, message: 'Repo not found (or the token can’t see it).' };
-      if (res.status === 401) return { ok: false, message: 'The token was rejected.' };
-      const info = await res.json();
-      if (!info.private) return { ok: false, message: 'That repo is public. Use a private repo: the photos show your room.' };
-      if (info.permissions && !info.permissions.push) return { ok: false, message: 'The token can’t write to that repo.' };
-      return { ok: true, message: 'Connected. Saved moves will upload automatically.' };
-    } catch {
-      return { ok: false, message: 'Couldn’t reach GitHub.' };
-    }
-  }
-
-  async putFile(path, base64, message) {
-    const res = await this.api(`/contents/${path}`, { method: 'PUT', body: JSON.stringify({ message, content: base64 }) });
-    if (res.ok || res.status === 422) return; // 422: already there
-    throw new Error(`GitHub said ${res.status}`);
-  }
-
-  /** One case to the player's own repo, as separate files. */
-  async uploadDirect(c) {
-    const day = c.meta.createdAt.slice(0, 10);
-    const dir = `cases/${day}/${c.id}`;
-    if (c.before) await this.putFile(`${dir}/before.jpg`, await blobToBase64(c.before), `Tuning case ${c.id}`);
-    if (c.after) await this.putFile(`${dir}/after.jpg`, await blobToBase64(c.after), `Tuning case ${c.id}`);
-    const json = new Blob([JSON.stringify(c.meta, null, 1)]);
-    await this.putFile(`${dir}/case.json`, await blobToBase64(json), `Tuning case ${c.id}`);
-    return true;
-  }
-
   /**
    * One case to the relay. true: stored. false: the relay refused it for good
    * (malformed or too big), so it's dropped rather than retried forever.
@@ -348,7 +296,7 @@ export class TuningRecorder extends EventTarget {
     const res = await fetch(this.relay, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     if (res.ok) return true;
     if (res.status === 400 || res.status === 413) {
-      console.warn(`The relay refused tuning case ${c.id} (${res.status}); dropping it`);
+      console.warn(`The relay refused case ${c.id} (${res.status}); dropping it`);
       return false;
     }
     throw new Error(`Relay said ${res.status}`);
@@ -362,13 +310,13 @@ export class TuningRecorder extends EventTarget {
       const now = Date.now();
       const ready = (await this.all()).filter((c) => c.meta.outcome || now - c.createdAt > RESOLVE_WAIT_MS);
       for (const c of ready) {
-        const stored = this.direct ? await this.uploadDirect(c) : await this.uploadToRelay(c);
+        const stored = await this.uploadToRelay(c);
         await tx(this.db, 'readwrite', (s) => s.delete(c.id));
         if (stored) localStorage.setItem(this.counterKey, String(Number(localStorage.getItem(this.counterKey) || 0) + 1));
         this.changed();
       }
     } catch (err) {
-      console.warn('Tuning upload failed; will retry later', err);
+      console.warn('Photo upload failed; will retry later', err);
     } finally {
       this.uploading = false;
     }

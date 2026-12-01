@@ -2,7 +2,8 @@
 
 The app reads moves partly with a small network that says, for each square
 of a board photo, whether it's empty or holds a white or a black piece
-(`src/vision/squareModel.js`). It's trained on photos from tuning mode.
+(`src/vision/squareModel.js`). It's trained on the board photos players
+share (see *Sharing photos* in the main README).
 
 1. Pull the photos: `tools/pull_tuning.sh` (into the git-ignored
    `tuning-data/`; they show the room, so they never go in this repo).
@@ -19,8 +20,10 @@ of a board photo, whether it's empty or holds a white or a black piece
 - A photo's label comes from the position the app had (`fen` in case.json).
   For the after photo, the real move: from `labels.json` `truth`, or the
   move the player picked or entered.
-- Tuning mode with uploads also saves `board` cases: one photo of a
-  position that the next move confirmed.
+- Sharing also saves `board` cases (one photo of a position that the next
+  move confirmed) and `selfcheck` cases (the starting position at the start
+  of a game). Shared cases carry a `contributor` ID; sessions are grouped by
+  it, so a player's games are held out together.
 - When a photo shows something else (an undo the board didn't follow, an
   illegal move, a photo taken mid-move), say so in `labels.json` `fixes`.
   `score.py` and a look at the squares the model disagrees with are the
