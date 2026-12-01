@@ -2,7 +2,7 @@
 // the vision code and the game.
 
 import { Chess } from '../vendor/chessjs/chess.js';
-import { APP_NAME, VISION, MATCH, MODEL } from './config.js';
+import { APP_NAME, VISION, MATCH, MODEL, SHARING } from './config.js';
 import { Engine, LEVELS } from './engine.js';
 import { Speaker, voiceLabel } from './speech.js';
 import { Game } from './game.js';
@@ -20,6 +20,7 @@ import { Viewport } from './ui/viewport.js';
 import { BoardView } from './ui/boardView.js';
 import { SquareModel } from './vision/squareModel.js';
 import { captureBoard } from './vision/boardPhoto.js';
+import { checkPosition, describeCheck } from './vision/boardFit.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE_NAME = ['at the bottom', 'on the left', 'at the top', 'on the right'];
@@ -76,6 +77,7 @@ $('btn-home').addEventListener('click', goHome);
 
 function goHome() {
   stopLoop();
+  hideSelfCheck();
   app.source?.stop();
   app.source = null;
   keepAwake(false);
@@ -517,6 +519,7 @@ async function finishCalibration() {
     }
   } else {
     beginNewGame();
+    selfCheck();
   }
   enterGame();
 }
@@ -549,6 +552,7 @@ async function startNextGame() {
   if (!app.tracker.latest || !app.game || app.game.phase !== 'over') return;
   setReference(app.tracker.stableFeatures());
   beginNewGame();
+  selfCheck();
   gameBoard.setOrientation(app.game.playerColor);
   setEnterMode(false);
   renderGame();
@@ -690,6 +694,66 @@ async function readSquares() {
     return null;
   }
 }
+
+// ------------------------------------------------------------- self-check
+
+/**
+ * When a game starts from the starting position, check that the square
+ * classifier clearly sees it: 32 pieces of known colour and 32 empty squares,
+ * in this player's set, light and camera angle. If it doesn't, warn (the game
+ * works the same either way), and keep the photo in tuning mode or when
+ * sharing: a set the model doesn't know is exactly what it needs to learn.
+ */
+async function selfCheck() {
+  hideSelfCheck();
+  if (app.source?.kind !== 'camera' || !MODEL.enabled || !app.game) return;
+  const fen = app.game.chess.fen();
+  if (fen !== START_FEN || !(await app.model.load())) return;
+  const seen = await readSquares();
+  // Skip it if the game moved on (or ended) while the classifier ran.
+  if (!seen || app.screen !== 'game' || app.game.chess.fen() !== fen) return;
+  const res = checkPosition(fen, seen.probs, MODEL);
+  app.selfCheck = { ...res, fen, photo: seen.photo, probs: seen.probs, recorded: false };
+  recordSelfCheck();
+  if (res.ok) return;
+  $('check-text').textContent = describeCheck(res);
+  refreshSelfCheckShare();
+  $('check-banner').hidden = false;
+}
+
+/** Keep the self-check photo, once, if photos are being kept. */
+function recordSelfCheck() {
+  const c = app.selfCheck;
+  if (!c || c.recorded || !tuning.enabled) return;
+  c.recorded = true;
+  tuning.record(
+    'selfcheck',
+    tuningContext({ fen: c.fen, before: c.photo, noAfter: true, probs: c.probs, selfCheck: { ok: c.ok, unclear: c.unclear, misread: c.misread } }),
+  );
+}
+
+function refreshSelfCheckShare() {
+  const offer = !!SHARING.relayUrl && !app.settings.share;
+  $('btn-check-share').hidden = !offer;
+  $('check-share-note').hidden = !offer;
+}
+
+function hideSelfCheck() {
+  $('check-banner').hidden = true;
+}
+
+$('btn-check-ok').addEventListener('click', hideSelfCheck);
+$('btn-check-share').addEventListener('click', () => {
+  app.settings.share = true;
+  settingsStore.save(app.settings);
+  applyTuningSettings();
+  recordSelfCheck();
+  $('check-text').textContent += ' Thanks: photos of this set will be shared.';
+  refreshSelfCheckShare();
+});
+
+// Handy for trying the self-check from the browser console.
+app.runSelfCheck = selfCheck;
 
 // ------------------------------------------------------------ tuning mode
 
@@ -1159,28 +1223,67 @@ const readToken = () => {
   }
 };
 
+/**
+ * A random ID for this phone's shared photos: no name or account, just a way
+ * to group them (and find them, if the player asks for them to be deleted).
+ */
+const CONTRIBUTOR_KEY = 'knightvision.contributor';
+function contributorId() {
+  try {
+    let id = localStorage.getItem(CONTRIBUTOR_KEY);
+    if (!id) {
+      const bytes = crypto.getRandomValues(new Uint8Array(6));
+      id = Array.from(bytes, (b) => b.toString(36).padStart(2, '0').slice(-2)).join('');
+      localStorage.setItem(CONTRIBUTOR_KEY, id);
+    }
+    return id;
+  } catch {
+    return '';
+  }
+}
+
+/** Sharing is on only when the player chose it and there's a relay to send to. */
+const sharing = () => !!(app.settings.share && SHARING.relayUrl);
+
 function applyTuningSettings() {
-  tuning.configure({ enabled: app.settings.tuning, repo: app.settings.tuningRepo, token: readToken() });
+  tuning.configure({
+    enabled: app.settings.tuning || sharing(),
+    repo: app.settings.tuningRepo,
+    token: readToken(),
+    relay: sharing() ? SHARING.relayUrl : '',
+    contributor: contributorId(),
+  });
   refreshTuningUi();
 }
 
 async function refreshTuningUi() {
+  $('share-section').hidden = !SHARING.relayUrl;
+  $('opt-share').checked = sharing();
+  $('share-id').textContent = contributorId() || '(not available)';
   $('opt-tuning').checked = !!app.settings.tuning;
   if (document.activeElement !== $('opt-tuning-repo')) $('opt-tuning-repo').value = app.settings.tuningRepo || '';
   $('opt-tuning-token').placeholder = readToken() ? 'Saved (paste a new one to replace it)' : 'github_pat_…';
-  const st = await tuning.stats().catch(() => ({ count: 0, bytes: 0, uploaded: 0 }));
+  // (Open the store first: on start-up the count would otherwise read as nothing.)
+  const st = await tuning.init().then(() => tuning.stats()).catch(() => ({ count: 0, bytes: 0, uploaded: 0 }));
   const mb = (b) => (b / 1e6).toFixed(1);
   $('tuning-stats').textContent =
     (st.count ? `${st.count} move${st.count === 1 ? '' : 's'} saved on this phone (${mb(st.bytes)} MB).` : 'Nothing saved on this phone.') +
     (st.uploaded ? ` ${st.uploaded} uploaded so far.` : '');
   $('btn-tuning-export').disabled = !st.count;
   $('btn-tuning-clear').disabled = !st.count;
-  $('tuning-pill').hidden = !app.settings.tuning;
-  $('tuning-pill').textContent = st.count ? `Tuning · ${st.count}` : 'Tuning';
+  const label = app.settings.tuning ? 'Tuning' : 'Sharing';
+  $('tuning-pill').hidden = !tuning.enabled;
+  $('tuning-pill').title = app.settings.tuning ? 'Tuning mode is on' : 'Sharing board photos';
+  $('tuning-pill').textContent = st.count ? `${label} · ${st.count}` : label;
 }
 
 tuning.addEventListener('change', refreshTuningUi);
 
+$('opt-share').addEventListener('change', (e) => {
+  app.settings.share = e.target.checked;
+  settingsStore.save(app.settings);
+  applyTuningSettings();
+});
 $('opt-tuning').addEventListener('change', (e) => {
   app.settings.tuning = e.target.checked;
   settingsStore.save(app.settings);

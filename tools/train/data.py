@@ -118,9 +118,10 @@ def outcome_move(meta):
     return None
 
 
-def session_of(case_id):
-    """Cases are grouped by game for held-out testing: one session per hour of play."""
-    return case_id[:13]
+def session_of(case_id, contributor=None):
+    """Cases are grouped by game for held-out testing: one session per hour of
+    play, per player (shared cases carry a random contributor ID)."""
+    return f'{contributor}:{case_id[:13]}' if contributor else case_id[:13]
 
 
 def load_cases(root=DATA):
@@ -155,7 +156,7 @@ def load_cases(root=DATA):
                 continue
             img = Image.open(f'{d}/{which}.jpg').convert('RGB')
             photos.append((which, crops(img, info['corners'], meta['rotation']), labels(b)))
-        cases.append(dict(id=cid, key=cid[:19], session=session_of(cid), kind=meta['kind'], fen=meta['fen'],
+        cases.append(dict(id=cid, key=cid[:19], session=session_of(cid, meta.get('contributor')), kind=meta['kind'], fen=meta['fen'],
                           move=move, person=meta.get('opponent') == 'person', photos=photos,
                           change=(meta.get('detector') or {}).get('change'), post=fix.get('post'),
                           real_before=before.board_fen(), real_after=after.board_fen() if after else None))

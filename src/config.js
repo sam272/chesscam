@@ -117,4 +117,19 @@ export const MODEL = {
   // queen on g4 looks as if it stands on h4 too, the classifier counts.)
   steadyBelow: 0.2,
   steadyWeight: 0.95,
+  // Self-check when a game starts: the classifier should clearly see the
+  // starting position (at least checkSure on each square's right answer). On
+  // the developer's set it does (the worst square was 0.96, and no photo of
+  // any position had more than 2 squares below 0.8), so checkUnclear or more
+  // unclear squares means the set, light or camera angle is new to it, and
+  // the player gets a warning. The game works the same either way.
+  checkSure: 0.8,
+  checkUnclear: 3,
+};
+
+// Sharing board photos (tuning.js) for players without a GitHub token: the
+// app posts each case to a small relay (tools/relay/), which holds the
+// storage credentials. Empty: sharing isn't offered.
+export const SHARING = {
+  relayUrl: '',
 };

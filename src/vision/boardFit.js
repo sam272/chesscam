@@ -33,6 +33,34 @@ export function occupancy(placement) {
 }
 
 /**
+ * Self-check on a known position (the starting position when a game starts):
+ * which squares the classifier doesn't clearly see as the game has them.
+ * { unclear: squares below cfg.checkSure, misread: squares it reads as
+ * something else, ok: fewer than cfg.checkUnclear unclear }.
+ */
+export function checkPosition(fen, probs, cfg) {
+  const occ = occupancy(placementFromFen(fen));
+  const unclear = [];
+  const misread = [];
+  for (let i = 0; i < 64; i++) {
+    const q = [probs[i * 3], probs[i * 3 + 1], probs[i * 3 + 2]];
+    if (q[occ[i]] < cfg.checkSure) unclear.push(SQUARES[i]);
+    if (q.indexOf(Math.max(...q)) !== occ[i]) misread.push(SQUARES[i]);
+  }
+  return { unclear, misread, ok: unclear.length < cfg.checkUnclear };
+}
+
+/** The warning shown when the self-check fails. */
+export function describeCheck({ unclear }) {
+  const list = unclear.length > 6 ? `${unclear.slice(0, 6).join(', ')}…` : unclear.join(', ');
+  return (
+    `KnightVision can’t clearly see ${unclear.length} of the 64 squares (${list}). ` +
+    'This set, the light or the camera angle may be new to it, so it may ask about more moves, or misread one. ' +
+    'Check those squares match the screen. Even light and a slightly higher camera can help.'
+  );
+}
+
+/**
  * The classifier's view with the steady squares held to what they held
  * before (occ): a square the change detector saw no change on (below
  * MODEL.steadyBelow) AND that the classifier still sees as the game has it

@@ -47,6 +47,7 @@ export const DEFAULT_SETTINGS = {
   showDebug: false,
   tuning: false, // tuning mode (see tuning.js)
   tuningRepo: '',
+  share: false, // share board photos through the relay (config.js SHARING)
   cameraId: null, // chosen camera/lens, remembered between visits
   cameraLabel: '',
   zoom: null,

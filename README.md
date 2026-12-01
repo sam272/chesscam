@@ -33,6 +33,10 @@ the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
    ultra-wide lens helps when the tripod is close to the board, and a
    single lens is better than "Auto", which can switch lenses by itself
    mid-game. Each camera remembers its own setup.
+   When the game starts, the app checks it can clearly see every square of
+   the starting position. If it can't (often a set, light or camera angle
+   it hasn't learned yet), it shows a warning naming the squares; the game
+   works the same either way, it may just ask about more moves.
 5. Play. Make a move on the board and take your hand away; the app reads
    it. Against the computer, it says its move out loud and shows an arrow;
    make that move on the board for it. Between two people it just watches,
@@ -64,6 +68,20 @@ camera thinks changed.
 No board handy? **Try the simulator** on the home screen draws a board in
 perspective that you can play on with the mouse.
 
+## Sharing photos
+
+The piece recognition learned from one chess set. To help it learn others,
+players can tick **Share board photos** under *Help improve KnightVision* on
+the home screen (or tap **Share photos of this set** on the self-check
+warning). The app then sends the same photos and measurements as tuning
+mode, below, to the developer's private storage through a small relay
+([tools/relay/](tools/relay/README.md)), with no account or token: a photo
+after each move, and before and after any move the camera wasn't sure
+about. Each case carries a random photo ID (shown in the app) instead of
+any name, so a player's photos can be grouped, or deleted if they ask. The
+option only appears once the relay is set up (`SHARING.relayUrl` in
+`src/config.js`).
+
 ## Tuning mode
 
 To help improve the detection on your board, turn on **Tuning mode** on the
@@ -74,6 +92,9 @@ made out of turn, or reads a move that you then undo, the app keeps:
 - what the detector measured (how much each square changed, the candidate
   moves and their scores, the camera angle and board corners),
 - what the move really was (the one you tapped, entered, or played next).
+
+It also keeps the photo from the self-check at the start of each game, with
+what the classifier saw on each square of the starting position.
 
 It's kept small: about 150 KB per move, at most 40 moves (6 MB) on the phone,
 oldest dropped first, nothing at all while tuning mode is off.
@@ -192,13 +213,14 @@ src/game.js                turns, engine, PGN, game over
 src/engine.js              Stockfish in a Web Worker (+ tiny fallback player)
 src/speech.js              moves to words, text-to-speech
 src/storage.js             settings, calibration, saved games (localStorage)
-src/tuning.js, src/zip.js  tuning mode: saving, sharing and uploading misread moves
+src/tuning.js, src/zip.js  tuning mode and sharing: saving, zipping and uploading photos
 src/sources/camera.js      phone camera
 src/sources/simulator.js   pretend camera for testing without a board
 src/vision/                board finding, geometry, sampling, change detection, move matching,
                            square classifier (squareModel.js, boardFit.js, boardPhoto.js)
 models/squares.onnx        the square classifier (from tools/train/)
 tools/train/               training the square classifier on tuning photos
+tools/relay/               the photo relay players share through (a Cloudflare Worker)
 src/ui/                    camera overlay and the on-screen board
 vendor/                    chess.js, Stockfish and ONNX Runtime Web, unmodified
 tests/                     in-browser tests (open tests/index.html)

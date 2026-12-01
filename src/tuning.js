@@ -14,8 +14,11 @@
 // dropped first. Nothing is stored while tuning mode is off.
 //
 // Cases are kept in IndexedDB on this device. They can be shared as one .zip,
-// or uploaded to a private GitHub repo (with a token the player creates); a
-// case is deleted from the phone once it's uploaded.
+// uploaded to a private GitHub repo (with a token the player creates), or,
+// for players who chose to share photos, sent to the KnightVision relay
+// (tools/relay/), which needs no account. A case is deleted from the phone
+// once it's uploaded. Each case carries a random contributor ID (no name or
+// account), so one player's photos can be grouped, or deleted on request.
 
 import { makeZip } from './zip.js';
 import { APP_NAME, VISION, MATCH } from './config.js';
@@ -87,6 +90,8 @@ export class TuningRecorder extends EventTarget {
     this.enabled = false;
     this.repo = '';
     this.token = '';
+    this.relay = ''; // the relay's URL, when this player shares photos
+    this.contributor = '';
     this.db = null;
     this.ref = null; // { fen, at, snap: Promise<snapshot> } for the current reference
     this.prevRef = null;
@@ -102,15 +107,22 @@ export class TuningRecorder extends EventTarget {
     }
   }
 
-  configure({ enabled, repo, token }) {
+  configure({ enabled, repo, token, relay, contributor }) {
     this.enabled = !!enabled;
     this.repo = (repo || '').trim().replace(/^https:\/\/github.com\//, '').replace(/\/$/, '');
     this.token = (token || '').trim();
+    this.relay = (relay || '').trim();
+    this.contributor = contributor || '';
     if (this.enabled) this.init().then(() => this.uploadPending());
   }
 
-  get canUpload() {
+  /** Uploading straight to the player's own GitHub repo (it wins over the relay). */
+  get direct() {
     return !!(this.repo && this.token);
+  }
+
+  get canUpload() {
+    return this.direct || !!this.relay;
   }
 
   // ------------------------------------------------------------- photos
@@ -140,7 +152,7 @@ export class TuningRecorder extends EventTarget {
   /**
    * Save a case. ctx: { source, corners, rotation, detail, candidates, fen,
    * phase, opponent, cameraLabel, before?, after?, noAfter?, probs?,
-   * explanation? }. before / after: a reference ({ snap }) or a board photo;
+   * explanation?, selfCheck? }. before / after: a reference ({ snap }) or a board photo;
    * by default the current reference and a photo taken now.
    */
   async record(kind, ctx) {
@@ -156,8 +168,9 @@ export class TuningRecorder extends EventTarget {
     const d = ctx.detail || {};
     const meta = {
       id,
-      kind, // 'unsure' | 'undone' | 'out-of-turn' | 'unexplained' | 'board' (fen = what the before photo shows)
+      kind, // 'unsure' | 'undone' | 'out-of-turn' | 'unexplained' | 'board' | 'selfcheck' (for the last two, fen = what the before photo shows)
       app: APP_NAME,
+      contributor: this.contributor || null,
       createdAt: new Date().toISOString(),
       fen: ctx.fen,
       phase: ctx.phase,
@@ -191,10 +204,11 @@ export class TuningRecorder extends EventTarget {
       accepted: ctx.accepted || null, // for 'undone': the move the camera read
       outOfTurn: ctx.outOfTurn || null, // for 'out-of-turn': the other side's move it named
       explanation: ctx.explanation || null, // for 'unexplained': what the player was told
-      model: probsBySquare(ctx.probs), // the square classifier's view of the after photo
+      model: probsBySquare(ctx.probs), // the square classifier's view of the after photo (the before photo for 'selfcheck')
+      selfCheck: ctx.selfCheck || null, // for 'selfcheck': { ok, unclear, misread } on the starting position
       photoTiming: 'judged', // photos are the frames the move was read from
       config: { VISION, MATCH },
-      outcome: kind === 'board' ? { how: 'confirmed', at: new Date().toISOString() } : null,
+      outcome: kind === 'board' || kind === 'selfcheck' ? { how: 'confirmed', at: new Date().toISOString() } : null,
     };
     const entry = {
       id,
@@ -309,6 +323,37 @@ export class TuningRecorder extends EventTarget {
     throw new Error(`GitHub said ${res.status}`);
   }
 
+  /** One case to the player's own repo, as separate files. */
+  async uploadDirect(c) {
+    const day = c.meta.createdAt.slice(0, 10);
+    const dir = `cases/${day}/${c.id}`;
+    if (c.before) await this.putFile(`${dir}/before.jpg`, await blobToBase64(c.before), `Tuning case ${c.id}`);
+    if (c.after) await this.putFile(`${dir}/after.jpg`, await blobToBase64(c.after), `Tuning case ${c.id}`);
+    const json = new Blob([JSON.stringify(c.meta, null, 1)]);
+    await this.putFile(`${dir}/case.json`, await blobToBase64(json), `Tuning case ${c.id}`);
+    return true;
+  }
+
+  /**
+   * One case to the relay. true: stored. false: the relay refused it for good
+   * (malformed or too big), so it's dropped rather than retried forever.
+   * Throws when it's worth trying again later (offline, busy, rate limited).
+   */
+  async uploadToRelay(c) {
+    const body = JSON.stringify({
+      meta: c.meta,
+      before: c.before ? await blobToBase64(c.before) : null,
+      after: c.after ? await blobToBase64(c.after) : null,
+    });
+    const res = await fetch(this.relay, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    if (res.ok) return true;
+    if (res.status === 400 || res.status === 413) {
+      console.warn(`The relay refused tuning case ${c.id} (${res.status}); dropping it`);
+      return false;
+    }
+    throw new Error(`Relay said ${res.status}`);
+  }
+
   /** Upload finished cases (or ones older than a few minutes); delete them from the phone after. */
   async uploadPending() {
     if (!this.enabled || !this.canUpload || this.uploading || !navigator.onLine) return;
@@ -317,14 +362,9 @@ export class TuningRecorder extends EventTarget {
       const now = Date.now();
       const ready = (await this.all()).filter((c) => c.meta.outcome || now - c.createdAt > RESOLVE_WAIT_MS);
       for (const c of ready) {
-        const day = c.meta.createdAt.slice(0, 10);
-        const dir = `cases/${day}/${c.id}`;
-        if (c.before) await this.putFile(`${dir}/before.jpg`, await blobToBase64(c.before), `Tuning case ${c.id}`);
-        if (c.after) await this.putFile(`${dir}/after.jpg`, await blobToBase64(c.after), `Tuning case ${c.id}`);
-        const json = new Blob([JSON.stringify(c.meta, null, 1)]);
-        await this.putFile(`${dir}/case.json`, await blobToBase64(json), `Tuning case ${c.id}`);
+        const stored = this.direct ? await this.uploadDirect(c) : await this.uploadToRelay(c);
         await tx(this.db, 'readwrite', (s) => s.delete(c.id));
-        localStorage.setItem(this.counterKey, String(Number(localStorage.getItem(this.counterKey) || 0) + 1));
+        if (stored) localStorage.setItem(this.counterKey, String(Number(localStorage.getItem(this.counterKey) || 0) + 1));
         this.changed();
       }
     } catch (err) {

@@ -96,3 +96,58 @@ test('upload sends photos and data to the repo, then frees the phone', async () 
   assert(!JSON.stringify(json).includes('test-token'), 'token never written into the data');
   eq((await t.all()).length, 0, 'deleted from the phone after upload');
 });
+
+/** Record one case, then upload it through a stand-in relay that answers with `status`. */
+async function relayUpload(status) {
+  const t = await fresh();
+  t.configure({ enabled: true, relay: 'https://relay.test/', contributor: 'abc123xyz' });
+  const { sim, corners } = setup();
+  t.noteReference(sim, corners, 'start');
+  await t.record('board', { source: sim, corners, rotation: 0, fen: 'start', before: t.ref, noAfter: true });
+  const sent = [];
+  const realFetch = window.fetch;
+  window.fetch = async (url, init) => {
+    sent.push({ url, method: init?.method, headers: init?.headers, body: JSON.parse(init.body) });
+    return new Response('{}', { status });
+  };
+  try {
+    await t.uploadPending();
+  } finally {
+    window.fetch = realFetch;
+  }
+  return { t, sent, left: (await t.all()).length };
+}
+
+test('sharing: a case goes to the relay as one post, with no token, then leaves the phone', async () => {
+  const { t, sent, left } = await relayUpload(200);
+  eq(sent.length, 1);
+  eq([sent[0].url, sent[0].method], ['https://relay.test/', 'POST']);
+  assert(!sent[0].headers.Authorization, 'no token sent');
+  const { meta, before, after } = sent[0].body;
+  eq([meta.kind, meta.contributor], ['board', 'abc123xyz']);
+  assert(before.startsWith('/9j/'), 'before photo is a base64 JPEG');
+  eq(after, null);
+  eq(left, 0, 'deleted from the phone');
+  eq((await t.stats()).uploaded > 0, true);
+});
+
+test('sharing: a case the relay refuses is dropped; one it can\'t take now is kept for later', async () => {
+  eq((await relayUpload(400)).left, 0);
+  eq((await relayUpload(503)).left, 1);
+  eq((await relayUpload(429)).left, 1);
+});
+
+test('the self-check photo is saved as a labelled case, ready to upload', async () => {
+  const t = await fresh();
+  const { sim, corners } = setup();
+  const photo = (await import('../src/vision/boardPhoto.js')).captureBoard(sim, corners);
+  const id = await t.record('selfcheck', {
+    source: sim, corners, rotation: 0, fen: 'start', before: photo, noAfter: true,
+    probs: new Float32Array(192).fill(1 / 3), selfCheck: { ok: false, unclear: ['d1', 'e1', 'e8'], misread: [] },
+  });
+  const [c] = (await t.all()).filter((x) => x.id === id);
+  eq(c.meta.kind, 'selfcheck');
+  eq(c.meta.selfCheck.unclear, ['d1', 'e1', 'e8']);
+  assert(c.before && !c.after, 'one photo');
+  assert(c.meta.outcome, 'complete, so it uploads straight away');
+});

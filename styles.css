@@ -249,6 +249,8 @@ button.link {
   margin-bottom: 10px;
 }
 .banner > span { flex: 1 1 160px; font-weight: 600; }
+.banner > span.check-text { flex-basis: 100%; }
+.banner > span.check-text.muted { font-weight: 400; }
 .candidate-buttons { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
 
 .move-list {

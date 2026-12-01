@@ -79,7 +79,13 @@
       </details>
 
       <details class="card tips" id="tuning-card">
-        <summary>Tuning mode</summary>
+        <summary>Help improve KnightVision</summary>
+        <div id="share-section" hidden>
+          <p class="small">KnightVision learned to recognise pieces from photos of one chess set. Sharing photos of yours teaches it more sets, boards, lighting and phones.</p>
+          <label class="check"><input id="opt-share" type="checkbox"> Share board photos</label>
+          <p class="muted small">What’s sent: a photo of the board after each move, and before and after any move the camera wasn’t sure about. Photos are cropped to the board and the pieces on it. Each photo comes with the position, what the camera measured, and your phone and browser type. No name or account. Photos go to the developer’s private storage, are only used to improve KnightVision, and stop the moment you turn this off. Your photo ID is <strong id="share-id"></strong>: quote it to have your photos deleted.</p>
+        </div>
+        <h3 class="small">Tuning mode</h3>
         <p class="small">Saves a photo of the board before and after every move the camera isn’t sure about, and any move it read that you undo, with what it measured and what the move really was. That’s the data needed to improve the detection. With uploads set up, it also sends one photo per move (about 75 KB) to train the piece recognition on your board.</p>
         <p class="muted small">Photos are cropped to the board: about 150 KB per move, at most 40 moves (6 MB) kept on this phone, oldest dropped first. Nothing is saved while tuning mode is off.</p>
         <label class="check"><input id="opt-tuning" type="checkbox"> Tuning mode on</label>
@@ -142,6 +148,12 @@
           <div id="execute-banner" class="banner" hidden>
             <span>Waiting for you to make the computer’s move…</span>
             <button id="btn-execute-done" type="button">I’ve made it</button>
+          </div>
+          <div id="check-banner" class="banner" hidden>
+            <span id="check-text" class="check-text"></span>
+            <span id="check-share-note" class="muted small check-text" hidden>Sharing photos of this set helps KnightVision learn it. Only photos of the board are sent (see Help improve KnightVision on the home screen).</span>
+            <button id="btn-check-share" type="button" hidden>Share photos of this set</button>
+            <button id="btn-check-ok" type="button">OK</button>
           </div>
           <div id="result-banner" class="banner" hidden>
             <span id="result-text">Kings in the centre.</span>

@@ -1,0 +1,19 @@
+# For deploying with Wrangler (npx wrangler deploy) instead of the dashboard.
+# The token is a secret, set separately: npx wrangler secret put GITHUB_TOKEN
+name = "knightvision-relay"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+REPO = "sam272/knightvision-tuning"
+BRANCH = "main"
+ALLOWED_ORIGINS = "https://sam272.github.io"
+
+# Optional: one per-IP limit across all of Cloudflare (without it, each Worker
+# instance keeps its own count, which is looser).
+# [[ratelimits]]
+# name = "LIMITER"
+# namespace_id = "1001"
+#   [ratelimits.simple]
+#   limit = 30
+#   period = 60

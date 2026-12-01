@@ -6,7 +6,7 @@ import { Chess } from '../vendor/chessjs/chess.js';
 import { MODEL } from '../src/config.js';
 import { boardToImage, SQUARES } from '../src/vision/geometry.js';
 import { placementFromFen } from '../src/vision/matcher.js';
-import { readBoard, explainBoard, occupancy, seenChanges } from '../src/vision/boardFit.js';
+import { readBoard, explainBoard, occupancy, seenChanges, checkPosition, describeCheck } from '../src/vision/boardFit.js';
 import { cropBox } from '../src/vision/squareModel.js';
 
 /** What a sure classifier would say for this placement, with some squares changed. */
@@ -203,4 +203,24 @@ test('square crops match the training code (tools/train/data.py crop_box)', () =
   for (const [rot, box] of Object.entries(otherRotations)) {
     cropBox(H, 3 * 8 + 4, Number(rot)).forEach((v, k) => near(v, box[k], 0.02, `rotation ${rot} edge ${k}`));
   }
+});
+
+const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+test('self-check: a set the classifier sees clearly passes quietly', () => {
+  // One square a little unsure is normal on a familiar set.
+  const r = checkPosition(START, view(placementFromFen(START), { overrides: { d1: [0.1, 0.7, 0.2] } }), MODEL);
+  eq([r.ok, r.unclear, r.misread], [true, ['d1'], []]);
+});
+
+test('self-check: an unfamiliar set (several squares unclear or misread) gets a warning naming them', () => {
+  const probs = view(placementFromFen(START), {
+    overrides: { d8: [0.1, 0.6, 0.3], e8: [0.2, 0.7, 0.1], c3: [0.4, 0.5, 0.1], f2: [0.3, 0.6, 0.1] },
+  });
+  const r = checkPosition(START, probs, MODEL);
+  eq(r.ok, false);
+  eq(r.unclear.sort(), ['c3', 'd8', 'e8', 'f2']);
+  eq(r.misread.sort(), ['c3', 'd8', 'e8']);
+  const text = describeCheck(r);
+  assert(text.includes('4 of the 64 squares') && text.includes('c3'), text);
 });
