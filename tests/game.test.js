@@ -217,7 +217,7 @@ test('two players: a move by the side not to move is announced, not offered', as
   eq(r.status, 'out-of-turn');
   eq(r.move.san, 'b6');
   eq(game.chess.history(), ['d4', 'd5']);
-  assert(said.some((t) => t.includes("White's turn") && t.includes('put it back')), said.join(' | '));
+  assert(said.some((t) => t.includes("White's turn") && t.includes('put the pawn back on B 7')), said.join(' | '));
   // Putting the pawn back restores the normal prompt.
   let lastStatus = '';
   game.addEventListener('status', (e) => (lastStatus = e.detail.text));
@@ -317,5 +317,34 @@ test('with the classifier: a move out of turn is still called', async () => {
   const r = await game.onBoardSettled({ ...seen('e7', 'e5'), probs: sees(fenAfter(flipped, 'e5')), final: true });
   eq(r.status, 'out-of-turn');
   assert(said.some((t) => /White's turn/.test(t)), said.join(' | '));
+  game.resign();
+});
+
+test('with the classifier: after a capture out of turn, the player is told what to put back until the board matches', async () => {
+  const { engine, speaker, said } = fakes([]);
+  const game = new Game({ engine, speaker });
+  const shown = [];
+  game.addEventListener('status', (e) => shown.push(e.detail.text));
+  game.start({ opponent: 'person', announceOwnMoves: false });
+  game.chess.load('rnbqkbnr/pppp1ppp/8/8/3pP3/2N5/PPP2PPP/R1BQKBNR b KQkq - 1 3');
+  const fen = game.chess.fen();
+  const flipped = fen.replace(' b ', ' w ');
+  // White's queen takes on d4 although it's Black's turn.
+  const r1 = await game.onBoardSettled({ ...seen('d1', 'd4'), probs: sees(fenAfter(flipped, 'Qxd4')) });
+  eq(r1.status, 'out-of-turn');
+  assert(/Put the white queen back on d1 and the black pawn back on d4/.test(shown.at(-1)), shown.at(-1));
+  // The queen goes back; the pawn doesn't yet.
+  const half = placementFromFen(fen);
+  half[SQUARES.indexOf('d4')] = '';
+  const r2 = await game.onBoardSettled({ ...seen('d4', 'd1'), probs: sees(half) });
+  eq(r2.status, 'unexplained');
+  eq(shown.at(-1), 'Not back yet: put the black pawn back on d4.');
+  assert(said.at(-1).includes('put the black pawn back on D 4'), said.at(-1));
+  // And the pawn: back to Black's move, said out loud.
+  const r3 = await game.onBoardSettled({ ...seen('d4'), probs: sees(fen) });
+  eq(r3.status, 'none');
+  assert(/^Black.* to move$/.test(shown.at(-1)), shown.at(-1));
+  eq(said.at(-1), 'Thanks, that matches. Black to move.');
+  eq(game.chess.history(), []);
   game.resign();
 });

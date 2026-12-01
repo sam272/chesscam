@@ -51,14 +51,15 @@ the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
 
 If the app can't tell which move was played, it offers the likely options
 to tap; **None of these** lets you tap the move in on the on-screen board.
-If a piece of the side whose turn it *isn't* moves, it says so and asks for
-it to be put back, and also offers the likely moves for the side to move in
-case it got that wrong. It only says so when the other side's move fits
-clearly better: the camera sees which squares changed, not which colour
-stands there now, so a capture (Qb3xb8) looks just like the reverse capture
-by the other side (Rb8xb3). **Enter move** lets you tap a move in on the screen, **Undo** takes
-back your last move, and **Debug view** shows which squares the camera
-thinks changed.
+If a piece of the side whose turn it *isn't* moves, or a move isn't legal,
+it says so and what to put back (for a capture, the piece that was taken
+too), and also offers the likely moves for the side to move in case it got
+that wrong. Until the board matches the game again it says what's still out
+of place ("Not back yet: put the black pawn back on d4"), and then "Thanks,
+that matches". No need for Undo: that takes back the last move *before*
+the mistake. **Enter move** lets you tap a move in on the screen, **Undo**
+takes back your last move, and **Debug view** shows which squares the
+camera thinks changed.
 
 No board handy? **Try the simulator** on the home screen draws a board in
 perspective that you can play on with the mouse.
@@ -159,12 +160,15 @@ never needs to tell a knight from a bishop:
    reverse capture (Qb3xb8 and ...Rb8xb3 change the same squares), and
    "Qxd5" from "Qc1, then Rxe5". It also considers the other side's moves (a
    move out of turn), a move and a reply between two people, and "nothing
-   moved". When two moves leave the same pattern on the squares it can see
-   clearly, the change detector's reading breaks the tie. When no legal move
-   fits (at least two squares that visibly changed say otherwise), the app
+   moved". Squares the change detector saw no change on keep what they held
+   on the last confirmed board: the network's occasional mistakes there (a
+   tall queen on g4 looking as if it stands on h4 too) can't turn a shadow
+   into a "move". When two moves leave the same pattern on the squares it
+   can see clearly, the change detector's reading breaks the tie. When no
+   legal move fits (a square that visibly changed says otherwise), the app
    says what's wrong instead of guessing: two pieces moved, castling through
-   or out of check, a piece in the way, or the board out of step with the
-   game. If the model can't load, change detection alone is used, as before;
+   or out of check, a piece in the way, a piece missing, or the board out of
+   step with the game. If the model can't load, change detection alone is used, as before;
    the simulator always uses change detection.
 
 Moves are validated with [chess.js](https://github.com/jhlywa/chess.js),

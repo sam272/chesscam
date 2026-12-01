@@ -34,12 +34,14 @@ const rawMoves = (fen, ...uci) => {
   }
   return p;
 };
-function read(fen, probs, { person = true, expectedKey = null, changeKey = null } = {}) {
+function read(fen, probs, { person = true, expectedKey = null, changeKey = null, change = null, trustSteady = true } = {}) {
   const chess = new Chess(fen);
   const legal = chess.moves({ verbose: true });
   const followUps = person ? (m) => new Chess(m.after).moves({ verbose: true }) : null;
-  return readBoard({ fen, legal, followUps, probs, expectedKey, changeKey }, MODEL);
+  return readBoard({ fen, legal, followUps, probs, expectedKey, changeKey, change, trustSteady }, MODEL);
 }
+
+const onlyChanged = (squares) => Object.fromEntries(SQUARES.map((s) => [s, squares[s] ?? 0]));
 
 // Positions from real games.
 const QXD5 = '4kbnr/ppp2ppp/2n5/3rPbB1/P7/R7/1PP1PPPP/3QKBNR w Kk - 0 8';
@@ -132,11 +134,49 @@ test('board fit: a single illegal move and a board out of step are explained', (
   const real = rawMoves(app, 'b8c6', 'd1d5');
   // Two players: that's Nc6 and then Qxd5, which puts the game right again.
   eq(read(app, view(real)).best.key, 'b8c6 d1d5');
+  // The same, measured from a board taken after Undo + "Board matches"
+  // (b8 and c6 look unchanged): still read, as long as unchanged squares
+  // aren't held to the game's position then.
+  const change = onlyChanged({ d1: 1, d5: 1 });
+  eq(read(app, view(real), { change, trustSteady: false }).best.key, 'b8c6 d1d5');
   // Against the computer there are no two-move readings: say what's wrong.
   const r2 = read(app, view(real), { person: false });
   eq(r2.status, 'unexplained');
   const w2 = explainBoard(app, r2.seen);
-  assert(/doesn't match the game/.test(w2.text) && /b8 is empty/.test(w2.text) && /black piece is on c6/.test(w2.text), w2.text);
+  assert(/doesn't match the game/.test(w2.text) && /put the black knight back on b8/.test(w2.text) && /take the black piece off c6/.test(w2.text), w2.text);
+});
+
+// From a real game: White's queen on g4 stands so tall that the classifier
+// sees a white piece on h4 behind it too, and it missed a black pawn on c4.
+// A shadow then made the change detector notice b5.
+const PHANTOM = '1r2k1nr/p2p1ppp/B7/6B1/2p1P1Q1/2b2N2/P4PPP/5RK1 w k - 0 17';
+const phantomView = () => view(placementFromFen(PHANTOM), { overrides: { h4: [0.02, 0.97, 0.01], c4: [0.81, 0.01, 0.18] } });
+
+test('board fit: nothing moved, even when the classifier is wrong about squares that didn\'t change', () => {
+  const change = onlyChanged({ b5: 0.96 });
+  const r = read(PHANTOM, phantomView(), { change });
+  eq(r.status, 'none');
+  // (Without the change map, "Qh4" fits as well as "nothing moved".)
+  assert(read(PHANTOM, phantomView()).status !== 'none');
+});
+
+test('board fit: a piece missing from the board fits no move', () => {
+  // White's queen took on d4 out of turn and went back; the pawn didn't.
+  const fen = 'rnbqkbnr/pppp1ppp/8/8/3pP3/2N5/PPP2PPP/R1BQKBNR b KQkq - 1 3';
+  const board = placementFromFen(fen);
+  board[SQUARES.indexOf('d4')] = '';
+  const r = read(fen, view(board), { change: onlyChanged({ d4: 1, d1: 1, e1: 0.9 }) });
+  eq(r.status, 'unexplained');
+  const words = explainBoard(fen, r.seen, { putBack: true });
+  eq(words.text, 'Not back yet: put the black pawn back on d4.');
+  assert(/put the black pawn back on D 4/.test(words.spoken), words.spoken);
+});
+
+test('board fit: a move whose landing square the classifier missed still asks which move', () => {
+  const fen = new Chess().fen();
+  const probs = view(afterMoves(fen, 'g1f3'), { overrides: { f3: [0.9, 0.05, 0.05] } });
+  const r = read(fen, probs, { change: onlyChanged({ g1: 1, f3: 1 }) });
+  eq([r.status, r.best?.key], ['uncertain', 'g1f3']);
 });
 
 test('square crops match the training code (tools/train/data.py crop_box)', () => {

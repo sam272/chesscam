@@ -50,6 +50,12 @@ const app = {
   lastPanelTap: 0,
   handling: false,
   resyncOnSettle: false,
+  // Is the camera's reference board known to match the game (set when a
+  // move was read or confirmed)? Not after Undo + "Board matches", which the
+  // board may not have followed: then the move reader doesn't hold unchanged
+  // squares to the game's position (so it can spot a board out of step).
+  refTrusted: true,
+  resyncTrusted: true,
   lastImage: null,
   autoFind: null, // board search in progress: { manual, at, search }
   cornerNote: '', // extra advice shown with the calibration status
@@ -501,6 +507,7 @@ async function finishCalibration() {
   const h = app.source.height;
   calStore.save(calibrationKey(), { corners: corners.map(([x, y]) => [x / w, y / h]), rotation: app.rotation });
   setReference(app.tracker.stableFeatures());
+  app.refTrusted = true;
 
   if (app.recalibrating) {
     app.recalibrating = false;
@@ -548,6 +555,7 @@ async function startNextGame() {
   for (let i = 0; i < 20 && !app.tracker.isQuiet; i++) await new Promise((r) => setTimeout(r, 150));
   if (!app.tracker.latest || !app.game || app.game.phase !== 'over') return;
   setReference(app.tracker.stableFeatures());
+  app.refTrusted = true;
   beginNewGame();
   gameBoard.setOrientation(app.game.playerColor);
   setEnterMode(false);
@@ -660,8 +668,9 @@ app.tracker.addEventListener('settled', (e) => handleSettled(e.detail));
  * undo). Use the next still camera frame as the new reference, so a hand
  * that's still over the board doesn't end up baked into it.
  */
-function requestResync() {
+function requestResync({ trusted = true } = {}) {
   app.resyncOnSettle = true;
+  app.resyncTrusted = trusted;
   app.tracker.requestEvaluation();
 }
 
@@ -719,6 +728,7 @@ async function handleSettled(detail) {
   if (app.resyncOnSettle) {
     app.resyncOnSettle = false;
     setReference(detail.features);
+    app.refTrusted = app.resyncTrusted;
     return;
   }
   if (app.game.phase === 'over') {
@@ -742,6 +752,7 @@ async function handleSettled(detail) {
       // Moves out of turn are only called once the camera has looked again.
       final: !(detail.attempt < MATCH.retries),
       probs: seen?.probs || null,
+      trustSteady: app.refTrusted,
     });
     if (res.accepted) {
       // In tuning mode with uploads on, the board before this move is now
@@ -750,6 +761,7 @@ async function handleSettled(detail) {
         tuning.record('board', tuningContext({ fen: fenBefore, before: tuning.ref, noAfter: true }));
       }
       setReference(detail.features, seen?.photo);
+      app.refTrusted = true;
       resolveTuning({ how: 'camera-read-later', move: res.played });
       // Kept in case this read turns out wrong and gets undone.
       app.lastCameraMove = tuning.enabled
@@ -781,8 +793,9 @@ async function handleSettled(detail) {
       showCandidates(res.candidates || [], detail, { outOfTurn: res.move });
     } else if (res.status === 'unexplained') {
       // No legal move fits the board; the game has said why. Still offer the
-      // closest moves, in case the camera got it wrong.
-      showCandidates(res.candidates || [], detail, { unexplained: res.explanation });
+      // closest moves, in case the camera got it wrong. (While pieces are
+      // being put back, the choices already shown stay as they are.)
+      if (!res.puttingBack) showCandidates(res.candidates || [], detail, { unexplained: res.explanation });
     } else if (res.status === 'uncertain' || res.status === 'busy') {
       // Look again a moment later (more frames averaged, exposure settled)
       // before asking.
@@ -920,7 +933,7 @@ $('btn-undo').addEventListener('click', () => {
 });
 
 $('btn-sync-done').addEventListener('click', () => {
-  requestResync();
+  requestResync({ trusted: false });
   app.game?.finishSync();
 });
 

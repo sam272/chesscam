@@ -23,13 +23,32 @@
 import { Chess } from '../vendor/chessjs/chess.js';
 import { APP_NAME, MATCH, MODEL, VISION } from './config.js';
 import { LEVELS, fallbackMove } from './engine.js';
-import { describeMove } from './speech.js';
+import { describeMove, spokenSquare } from './speech.js';
 import { buildCandidates, rankCandidates, decide, moveKey, kingSignalCandidates } from './vision/matcher.js';
 import { readBoard, explainBoard } from './vision/boardFit.js';
 import { currentGame, gameArchive } from './storage.js';
 
 const pgnDate = (d) =>
   `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+
+const PIECE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+
+/** How to undo a move made out of turn, including putting back what it took. */
+function putBackWords(move) {
+  const flags = move.flags || '';
+  if (/[kq]/.test(flags)) return { text: 'Put the king and rook back.', spoken: 'Please put the king and rook back.' };
+  const mine = move.color === 'w' ? 'white' : 'black';
+  const theirs = move.color === 'w' ? 'black' : 'white';
+  const piece = PIECE[move.piece];
+  if (!move.captured) {
+    return { text: `Put the ${mine} ${piece} back on ${move.from}.`, spoken: `Please put the ${piece} back on ${spokenSquare(move.from)}.` };
+  }
+  const at = flags.includes('e') ? move.to[0] + move.from[1] : move.to;
+  return {
+    text: `Put the ${mine} ${piece} back on ${move.from} and the ${theirs} ${PIECE[move.captured]} back on ${at}.`,
+    spoken: `Please put the ${piece} back on ${spokenSquare(move.from)}, and the ${PIECE[move.captured]} back on ${spokenSquare(at)}.`,
+  };
+}
 
 export class Game extends EventTarget {
   constructor({ engine, speaker }) {
@@ -66,6 +85,7 @@ export class Game extends EventTarget {
     this.announceOwnMoves = announceOwnMoves;
     this.pending = null;
     this.result = null;
+    this.offBoard = null;
     this.startedAt = new Date().toISOString();
     this.id = `g${Date.now()}`;
     this.chess.setHeader('Event', 'Casual game');
@@ -232,9 +252,10 @@ export class Game extends EventTarget {
    * accepted board. probs: the square classifier's view of the board
    * (Float32Array(192), see vision/squareModel.js) when available; it then
    * decides the move, with the change detector as a tie-break. final: false
-   * while the camera will look again before asking.
+   * while the camera will look again before asking. trustSteady: whether the
+   * camera's reference board is known to match the game (see readBoard).
    */
-  async onBoardSettled({ change, maxChange, changedCount, spill = null, pillar = null, final = true, probs = null }) {
+  async onBoardSettled({ change, maxChange, changedCount, spill = null, pillar = null, final = true, probs = null, trustSteady = true }) {
     if (!this.watching) return { status: 'ignored', accepted: false };
     // While a result waits for confirmation, read the board as before it.
     const phase = this.phase === 'confirm' ? this.proposal.prevPhase : this.phase;
@@ -259,7 +280,7 @@ export class Game extends EventTarget {
     let read = null;
     if (probs && decision.status !== 'none' && decision.status !== 'busy') {
       const changeKey = decision.status === 'confident' && !decision.best.signal ? decision.best.key : null;
-      read = readBoard({ fen, legal, followUps, probs, expectedKey, changeKey, change }, MODEL);
+      read = readBoard({ fen, legal, followUps, probs, expectedKey, changeKey, change, trustSteady }, MODEL);
       this.lastRead = read;
       const status = read.status === 'confident' || read.status === 'none' ? read.status : 'uncertain';
       decision = { status, best: read.best || null, candidates: read.candidates };
@@ -283,10 +304,12 @@ export class Game extends EventTarget {
     }
 
     if (decision.status === 'none') {
-      // Pieces put back after a move out of turn: back to the normal prompt.
-      if (this.lastOutOfTurn) {
-        this.lastOutOfTurn = null;
+      // Pieces put back after a move out of turn or an illegal one: say so,
+      // and back to the normal prompt.
+      if (this.offBoard) {
+        this.offBoard = null;
         this.restoreStatus();
+        this.sayBackInStep();
       }
       return { status: 'none', accepted: false };
     }
@@ -296,15 +319,10 @@ export class Game extends EventTarget {
     }
     if (decision.status === 'uncertain') {
       if (!final) return { status: 'uncertain', accepted: false, candidates: decision.candidates };
-      if (read?.status === 'unexplained') {
-        // No legal move fits what's on the board: say what's wrong.
-        const words = explainBoard(fen, read.seen);
-        const key = `${fen} ${words.text}`;
-        this.status(words.text, 'warn');
-        if (this.lastOutOfTurn !== key) this.speaker.say(words.spoken);
-        this.lastOutOfTurn = key;
-        return { status: 'unexplained', accepted: false, candidates: decision.candidates, explanation: words };
-      }
+      // While the player is putting pieces back (offBoard), a board that's
+      // still not right gets told what's left to do, not "which move?".
+      const puttingBack = !!this.offBoard;
+      if (read?.status === 'unexplained') return this.explainOffBoard(fen, read, decision, puttingBack);
       // Did the side that ISN'T to move just move? (Two people playing, or
       // the player moving again before making the computer's move.)
       const wrong = read
@@ -315,10 +333,13 @@ export class Game extends EventTarget {
         // The likely moves for the side to move too, in case it's wrong.
         return { status: 'out-of-turn', accepted: false, move: wrong, candidates: decision.candidates };
       }
-      this.lastOutOfTurn = null;
+      if (puttingBack && read && (read.top.none || read.top.other) && read.seen.length) {
+        return this.explainOffBoard(fen, read, decision, true);
+      }
+      // (offBoard stays set: if the pieces go back after this, say so.)
       return { status: 'uncertain', accepted: false, candidates: decision.candidates };
     }
-    this.lastOutOfTurn = null;
+    this.offBoard = null;
 
     if (signal) {
       this.proposeResult(signal);
@@ -341,7 +362,7 @@ export class Game extends EventTarget {
    * Promotions ask which piece first.
    */
   async playCandidate(group) {
-    this.lastOutOfTurn = null;
+    this.offBoard = null;
     let moves = group.options[0];
     if (group.options.length > 1) {
       moves = await this.askPromotion(group.options);
@@ -396,6 +417,29 @@ export class Game extends EventTarget {
     }
   }
 
+  /** The board matches the game again after pieces were put back: say so. */
+  sayBackInStep() {
+    if (this.phase === 'execute' && this.pending) {
+      this.speaker.say(`Thanks. Now my move: ${describeMove(this.pending, { instructions: true }).spoken}`);
+    } else if (this.phase === 'human') {
+      this.speaker.say(this.vsComputer ? 'Thanks, that matches. Your move.' : `Thanks, that matches. ${this.chess.turn() === 'w' ? 'White' : 'Black'} to move.`);
+    }
+  }
+
+  /**
+   * No legal move fits the board (read.status 'unexplained'), or the player
+   * is putting pieces back and it isn't right yet: say what's wrong, and
+   * wait for the board to match (offBoard).
+   */
+  explainOffBoard(fen, read, decision, puttingBack) {
+    const words = explainBoard(fen, read.seen, { putBack: puttingBack });
+    const key = `${fen} ${words.text}`;
+    this.status(words.text, 'warn');
+    if (this.offBoard !== key) this.speaker.say(words.spoken);
+    this.offBoard = key;
+    return { status: 'unexplained', accepted: false, candidates: decision.candidates, explanation: words, puttingBack };
+  }
+
   // ------------------------------------------------ moves out of turn
 
   announceOutOfTurn(move) {
@@ -403,18 +447,19 @@ export class Game extends EventTarget {
     const key = `${this.chess.fen()} ${move.from}${move.to}`;
     const mover = this.sideLabel(move.color);
     const words = describeMove(move);
+    const back = putBackWords(move);
     if (this.phase === 'execute' && this.pending) {
       const pending = describeMove(this.pending, { instructions: true });
-      this.status(`Make the computer's move first: ${pending.text}. Put your ${words.text.toLowerCase()} back.`, 'warn');
-      if (this.lastOutOfTurn !== key) this.speaker.say(`Please put that back and make my move first. ${pending.spoken}`);
+      this.status(`Make the computer's move first: ${pending.text}. ${back.text}`, 'warn');
+      if (this.offBoard !== key) this.speaker.say(`${back.spoken} Then make my move first. ${pending.spoken}`);
     } else {
       const whose = this.vsComputer ? 'your' : `${this.sideLabel(turn)}'s`;
-      this.status(`It's ${whose} turn, but ${mover} moved (${words.text}). Put it back first.`, 'warn');
-      if (this.lastOutOfTurn !== key) {
-        this.speaker.say(`It's ${this.vsComputer ? 'your' : (turn === 'w' ? 'White' : 'Black') + "'s"} turn. ${words.spoken.replace(/\.$/, '')} was ${mover}'s move. Please put it back.`);
+      this.status(`It's ${whose} turn, but ${mover} moved (${words.text}). ${back.text}`, 'warn');
+      if (this.offBoard !== key) {
+        this.speaker.say(`It's ${this.vsComputer ? 'your' : (turn === 'w' ? 'White' : 'Black') + "'s"} turn. ${words.spoken.replace(/\.$/, '')} was ${mover}'s move. ${back.spoken}`);
       }
     }
-    this.lastOutOfTurn = key;
+    this.offBoard = key;
   }
 
   // ------------------------------------------ result set on the board
@@ -488,6 +533,7 @@ export class Game extends EventTarget {
    * move (and the computer's reply); between two people, the last move.
    */
   undo() {
+    this.offBoard = null;
     if (this.phase === 'confirm') this.cancelResult({ quiet: true });
     if (this.phase === 'thinking') this.engine.stop?.();
     this.thinkToken++;

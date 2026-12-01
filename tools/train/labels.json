@@ -1,5 +1,5 @@
 {
-  "_about": "What really happened in tuning cases, read off the photos. truth: the move made (uci), keyed by the start of the case id. fixes: pre = raw piece moves from the app's position to the real board in the before photo; post = raw piece moves seen in the after photo (for illegal moves); move = the real move for scoring; no_after = the after photo doesn't show the move (taken mid-move or too early).",
+  "_about": "What really happened in tuning cases, read off the photos. truth: the move made (uci), keyed by the start of the case id. fixes: pre = raw piece moves from the app's position to the real board in the before photo; post = raw piece moves seen in the after photo (for illegal moves; \"-d4\" = the piece on d4 was taken off; [] = nothing moved); move = the real move for scoring; no_after = the after photo doesn't show the move (taken mid-move or too early).",
   "truth": {
     "2026-11-30T06-40-28": "b7b6", "2026-11-30T06-41-40": "d7d5", "2026-11-30T06-41-57": "b1c3",
     "2026-11-30T06-42-08": "b2b3", "2026-11-30T06-43-38": "g8f6", "2026-11-30T06-44-15": "f7f5",
@@ -11,7 +11,8 @@
     "2026-11-30T07-12-03": "f2f3", "2026-11-30T07-12-22": "c1e3", "2026-11-30T07-13-07": "e3e8",
     "2026-11-30T07-14-38": "f8e8",
     "2026-12-01T04-32-28": "b8c6", "2026-12-01T04-37-21": "d1d5", "2026-12-01T04-37-59": "d1d5",
-    "2026-12-01T04-38-24": "d5d3"
+    "2026-12-01T04-38-24": "d5d3",
+    "2026-12-01T06-50-58": "b1c3"
   },
   "fixes": {
     "2026-11-30T06-41-57": {"pre": ["d7d5"]}, "2026-11-30T06-42-08": {"pre": ["d7d5"]},
@@ -29,6 +30,10 @@
     "2026-12-01T04-32-57": {"pre": ["b8c6"], "post": ["d1d5"]},
     "2026-12-01T04-34-51": {"post": ["e8c8", "a8d8"]},
     "2026-12-01T04-35-05": {"post": ["e8c8", "a8d8"]},
-    "2026-12-01T04-35-55": {"pre": ["a2a4"], "post": []}
+    "2026-12-01T04-35-55": {"pre": ["a2a4"], "post": []},
+    "2026-12-01T06-49-57": {"post": ["d1d4"]},
+    "2026-12-01T06-50-14": {"post": ["-d4"]},
+    "2026-12-01T06-54-26": {"post": []}, "2026-12-01T06-57-21": {"post": []},
+    "2026-12-01T06-57-43": {"post": []}
   }
 }

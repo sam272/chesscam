@@ -109,4 +109,11 @@ export const MODEL = {
   contradict: 0.1,
   unexplainedSquares: 2,
   seenMin: 0.7, // describe a square as changed when the classifier is at least this sure
+  // A square the change detector saw no change on (below steadyBelow) still
+  // holds what it held on the last confirmed board: trust that this much
+  // over the classifier. (Its mistakes there, like a tall queen looking as if
+  // it stands on the square behind, otherwise make "nothing moved" look like
+  // a move. In real games every square a move touched changed by 0.74+.)
+  steadyBelow: 0.2,
+  steadyWeight: 0.95,
 };

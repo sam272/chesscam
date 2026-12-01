@@ -32,6 +32,22 @@ export function occupancy(placement) {
   return out;
 }
 
+/**
+ * The classifier's view with the steady squares (no change seen there by the
+ * change detector) pulled toward what they held before (occ): see
+ * MODEL.steadyBelow. Returns probs itself when there's no change map.
+ */
+export function steadied(probs, occ, change, cfg) {
+  if (!change || !cfg.steadyWeight) return probs;
+  const w = cfg.steadyWeight;
+  const out = Float32Array.from(probs);
+  for (let i = 0; i < 64; i++) {
+    if ((change[SQUARES[i]] ?? 1) >= cfg.steadyBelow) continue;
+    for (let c = 0; c < 3; c++) out[i * 3 + c] = (1 - w) * probs[i * 3 + c] + (c === occ[i] ? w : 0);
+  }
+  return out;
+}
+
 export function logProbs(probs) {
   const out = new Float32Array(probs.length);
   for (let i = 0; i < probs.length; i++) out[i] = Math.log(Math.min(1, Math.max(1e-4, probs[i])));
@@ -90,7 +106,11 @@ function otherSideCandidates(fen) {
  *   changeKey: the change detector's confident reading (a tie-break), if any
  *   change: how much each square changed ({ a1: 0..1 }), if known; only
  *           squares that visibly changed can show a reading is wrong (the
- *           classifier's occasional mistakes on hidden squares don't move)
+ *           classifier's occasional mistakes on hidden squares don't move),
+ *           and squares that didn't change at all hold what they held
+ *   trustSteady: false when the board the change was measured from may not
+ *           match fen (after Undo + "Board matches"): then unchanged squares
+ *           are left to the classifier, so a board out of step can show
  * Returns { status, best?, move?, candidates, seen, margin, contradictions }:
  *   'confident'    best is the move (group) played
  *   'out-of-turn'  move is the other side's move (chess.js verbose move)
@@ -98,9 +118,9 @@ function otherSideCandidates(fen) {
  *   'uncertain'    candidates are the likely moves, best first
  *   'unexplained'  no legal move fits; seen says what changed
  */
-export function readBoard({ fen, legal, followUps = null, probs, expectedKey = null, changeKey = null, change = null }, cfg) {
-  const logp = logProbs(probs);
+export function readBoard({ fen, legal, followUps = null, probs, expectedKey = null, changeKey = null, change = null, trustSteady = true }, cfg) {
   const before = placementFromFen(fen);
+  const logp = logProbs(trustSteady ? steadied(probs, occupancy(before), change, cfg) : probs);
   const changed = change ? (sq) => (change[sq] ?? 0) >= cfg.changedMin : () => true;
   const contradictions = (g) => {
     const occ = occupancy(g.after);
@@ -129,7 +149,9 @@ export function readBoard({ fen, legal, followUps = null, probs, expectedKey = n
   // Even the best reading leaves changed squares unexplained: no legal move fits.
   if (base.contradictions >= cfg.unexplainedSquares) return { ...base, status: 'unexplained' };
   if (top.none) {
-    if (margin >= cfg.noneMargin) return { ...base, status: 'none' };
+    // Nothing moved, unless a square that visibly changed says otherwise (a
+    // piece taken off, or one put down): then no move explains the board.
+    if (margin >= cfg.noneMargin) return { ...base, status: base.contradictions ? 'unexplained' : 'none' };
   } else if (margin >= need(top)) {
     if (top.other) return { ...base, status: 'out-of-turn', move: top.options[0][0] };
     return { ...base, status: 'confident', best: top };
@@ -186,14 +208,29 @@ function castlingProblem(chess, color, side) {
 /**
  * Words for a board that fits no legal move: { text, spoken }.
  *   fen: the game position; seen: from seenChanges against it
+ *   putBack: the player is already putting pieces back (after a move out of
+ *            turn or an illegal one): just say what's still out of place
  */
-export function explainBoard(fen, seen) {
+export function explainBoard(fen, seen, { putBack = false } = {}) {
   const placement = placementFromFen(fen);
+  const pieceOf = (s) => `${s.was === WHITE ? 'white' : 'black'} ${nameAt(placement, s.square)}`;
+  const fixes = seen.map((s) =>
+    s.now === EMPTY
+      ? { text: `put the ${pieceOf(s)} back on ${s.square}`, spoken: `put the ${pieceOf(s)} back on ${spokenSq(s.square)}` }
+      : s.was === EMPTY
+        ? { text: `take the ${colourName(s.now)} piece off ${s.square}`, spoken: `take the ${colourName(s.now)} piece off ${spokenSq(s.square)}` }
+        : { text: `${s.square} should have the ${pieceOf(s)}, not a ${colourName(s.now)} piece`, spoken: `${spokenSq(s.square)} should have the ${pieceOf(s)}` },
+  );
+  const todo = list(fixes.slice(0, 4).map((f) => f.text));
+  const said = fixes.length && fixes.length <= 2 ? `Please ${list(fixes.map((f) => f.spoken))}.` : 'Please check the board against the screen.';
+  if (putBack) {
+    return { text: todo ? `Not back yet: ${todo}.` : 'Not back yet: check the board against the screen.', spoken: `Not quite. ${said}` };
+  }
+
   const chess = new Chess(fen);
   const turn = chess.turn();
   const left = seen.filter((s) => s.was !== EMPTY);
   const arrived = seen.filter((s) => s.now !== EMPTY);
-  const pieceOf = (s) => `${s.was === WHITE ? 'white' : 'black'} ${nameAt(placement, s.square)}`;
 
   // A castling attempt: the king left its home square and arrived two files over.
   for (const color of ['w', 'b']) {
@@ -258,14 +295,12 @@ export function explainBoard(fen, seen) {
     };
   }
 
-  // Anything else: say what doesn't match.
-  const parts = [
-    ...left.filter((s) => s.now === EMPTY).slice(0, 3).map((s) => `${s.square} is empty (the game has a ${pieceOf(s)} there)`),
-    ...arrived.slice(0, 3).map((s) => `a ${colourName(s.now)} piece is on ${s.square}`),
-  ];
+  // Anything else: say how to make the board match.
   return {
-    text: `The board doesn't match the game: ${list(parts) || 'something looks different'}. Set it to match the screen, or use Undo.`,
-    spoken: "The board doesn't match the game. Please check the board against the screen.",
+    text: todo
+      ? `The board doesn't match the game. To match the screen: ${todo}. (If the screen is wrong instead, use Undo or Enter move.)`
+      : "The board doesn't match the game. Set it to match the screen, or use Undo.",
+    spoken: `The board doesn't match the game. ${said}`,
   };
 }
 

@@ -82,9 +82,13 @@ def labels(board):
 
 
 def raw(board, moves):
-    """Move pieces without any chess rules (to describe what was really on the board)."""
+    """Move pieces without any chess rules (to describe what was really on the board).
+    '-d4' takes the piece on d4 off the board."""
     b = board.copy()
     for m in moves:
+        if m.startswith('-'):
+            b.remove_piece_at(chess.parse_square(m[1:]))
+            continue
         mv = chess.Move.from_uci(m)
         p = b.remove_piece_at(mv.from_square)
         b.set_piece_at(mv.to_square, p)
@@ -153,6 +157,7 @@ def load_cases(root=DATA):
             photos.append((which, crops(img, info['corners'], meta['rotation']), labels(b)))
         cases.append(dict(id=cid, key=cid[:19], session=session_of(cid), kind=meta['kind'], fen=meta['fen'],
                           move=move, person=meta.get('opponent') == 'person', photos=photos,
+                          change=(meta.get('detector') or {}).get('change'), post=fix.get('post'),
                           real_before=before.board_fen(), real_after=after.board_fen() if after else None))
     return cases
 
