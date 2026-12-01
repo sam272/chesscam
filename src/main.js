@@ -4,7 +4,7 @@
 import { Chess } from '../vendor/chessjs/chess.js';
 import { APP_NAME, VISION, MATCH } from './config.js';
 import { Engine, LEVELS } from './engine.js';
-import { Speaker } from './speech.js';
+import { Speaker, voiceLabel } from './speech.js';
 import { Game } from './game.js';
 import { TuningRecorder } from './tuning.js';
 import { settings as settingsStore, calibration as calStore, currentGame, gameArchive } from './storage.js';
@@ -26,7 +26,7 @@ const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const app = {
   settings: settingsStore.load(),
   engine: new Engine(),
-  speaker: new Speaker(),
+  speaker: null, // set below, once settings are loaded
   sampler: new SquareSampler({ samplesPerSide: VISION.samplesPerSide, inset: VISION.sampleInset }),
   tracker: new BoardTracker(VISION),
   source: null,
@@ -54,6 +54,7 @@ const app = {
   wakeLock: null,
 };
 
+app.speaker = new Speaker({ voiceURI: app.settings.voiceURI });
 const viewport = new Viewport(document.createElement('div'));
 const gameBoard = new BoardView($('game-board'), { onSquareTap: onBoardTap });
 const calBoard = new BoardView($('cal-board'));
@@ -141,6 +142,30 @@ $('opt-level').addEventListener('input', (e) => {
 $('opt-announce-own').addEventListener('change', (e) => {
   app.settings.announceOwnMoves = e.target.checked;
   saveSettings();
+});
+
+/** The voice picker: best voices first; the tip shows when only plain voices exist. */
+function refreshVoices() {
+  const sel = $('opt-voice');
+  const voices = app.speaker.voices;
+  sel.textContent = '';
+  for (const v of voices) sel.add(new Option(voiceLabel(v), v.voiceURI));
+  sel.value = app.speaker.voice?.voiceURI || '';
+  sel.closest('.voice-field').hidden = !voices.length;
+  $('voice-tip').hidden = !voices.length || voices.some((v) => /premium|enhanced/i.test(`${v.voiceURI} ${v.name}`));
+}
+app.speaker.addEventListener('voices', refreshVoices);
+refreshVoices();
+$('opt-voice').addEventListener('change', (e) => {
+  app.settings.voiceURI = e.target.value;
+  app.speaker.setVoice(e.target.value);
+  saveSettings();
+  app.speaker.unlock();
+  app.speaker.say('Knight, G 1 to F 3.');
+});
+$('btn-voice-test').addEventListener('click', () => {
+  app.speaker.unlock();
+  app.speaker.say('Knight, G 1 to F 3. Check.');
 });
 $('btn-start-camera').addEventListener('click', () => startSetup('camera', null));
 $('btn-start-sim').addEventListener('click', () => startSetup('simulator', null));

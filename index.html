@@ -53,6 +53,11 @@
         </div>
         <p class="muted small vs-person">The app watches the board, checks every move is legal, and records the game.</p>
         <label class="check"><input id="opt-announce-own" type="checkbox"> <span id="lbl-announce">Read my moves back to me</span></label>
+        <div class="field voice-field">
+          <label class="field-inline">Voice <select id="opt-voice"></select></label>
+          <button id="btn-voice-test" type="button">Test</button>
+        </div>
+        <p id="voice-tip" class="muted small" hidden>For a more natural voice on iPhone, download one marked <em>Premium</em> or <em>Enhanced</em> (Ava, Zoe or Evan are good): Settings → Accessibility → Spoken Content → Voices → English. Then reopen this app and pick it here.</p>
         <div class="actions">
           <button id="btn-start-camera" class="primary" type="button">Set up the camera</button>
           <button id="btn-resume" type="button" hidden>Resume game</button>

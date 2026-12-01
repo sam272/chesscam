@@ -5,7 +5,7 @@ import {
   orderCorners, isConvexQuad, cellMapForRotation, SQUARES,
 } from '../src/vision/geometry.js';
 import { buildCandidates, rankCandidates, decide, placementFromFen } from '../src/vision/matcher.js';
-import { describeMove } from '../src/speech.js';
+import { describeMove, rankVoices } from '../src/speech.js';
 import { MATCH, VISION } from '../src/config.js';
 
 // ------------------------------------------------------------------ geometry
@@ -137,6 +137,27 @@ test('nothing changed -> none', () => {
 });
 
 // -------------------------------------------------------------------- speech
+
+test('the voice picked is a natural one, never a joke voice', () => {
+  const v = (name, voiceURI, lang = 'en-US', extra = {}) => ({ name, voiceURI, lang, localService: true, ...extra });
+  const iphone = [
+    v('Albert', 'com.apple.speech.synthesis.voice.Albert'),
+    v('Aaron', 'com.apple.ttsbundle.siri_Aaron_en-US_compact'),
+    v('Bad News', 'com.apple.speech.synthesis.voice.BadNews'),
+    v('Fred', 'com.apple.speech.synthesis.voice.Fred'),
+    v('Samantha', 'com.apple.voice.compact.en-US.Samantha', 'en-US', { default: true }),
+    v('Zoe', 'com.apple.voice.premium.en-US.Zoe'),
+    v('Evan', 'com.apple.voice.enhanced.en-US.Evan'),
+    v('Daniel', 'com.apple.voice.compact.en-GB.Daniel', 'en-GB'),
+    v('Thomas', 'com.apple.voice.compact.fr-FR.Thomas', 'fr-FR'),
+  ];
+  const names = rankVoices(iphone, 'en-US').map((x) => x.name);
+  eq(names.slice(0, 3), ['Zoe', 'Evan', 'Samantha']);
+  assert(!names.includes('Albert') && !names.includes('Bad News') && !names.includes('Fred'), names.join());
+  assert(!names.includes('Thomas'), 'not English');
+  // Only joke voices: still say something rather than nothing.
+  eq(rankVoices([iphone[0]], 'en-US').map((x) => x.name), ['Albert']);
+});
 
 test('speech for ordinary, capture, castling, en passant and promotion moves', () => {
   const c = new Chess();

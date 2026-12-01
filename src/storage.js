@@ -43,6 +43,7 @@ export const DEFAULT_SETTINGS = {
   playAs: 'w', // 'w' | 'b' | 'random'
   level: 3, // index into LEVELS
   announceOwnMoves: true,
+  voiceURI: null, // spoken voice; null = the best one available
   showDebug: false,
   tuning: false, // tuning mode (see tuning.js)
   tuningRepo: '',

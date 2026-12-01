@@ -56,23 +56,73 @@ export function describeMove(move, { instructions = false } = {}) {
   return { spoken, text };
 }
 
-export class Speaker {
-  constructor() {
+// iOS and macOS ship joke voices and old formant voices that sound robotic;
+// never pick these by default.
+const NOVELTY = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph|grandma|grandpa|eddy|flo|reed|rocko|sandy|shelley)\b/i;
+// Natural-sounding voices worth preferring when present.
+const GOOD = /^(ava|zoe|allison|samantha|susan|tom|evan|nathan|noelle|joelle|serena|daniel|kate|karen|moira|tessa|fiona|oliver|jamie|matilda|lee|aaron|nicky|google)/i;
+
+/** How good a voice is likely to sound: higher is better, below 0 is a joke voice. */
+export function voiceScore(v, lang = 'en-US') {
+  if (!v?.lang?.toLowerCase().startsWith('en')) return -100;
+  const id = `${v.voiceURI || ''} ${v.name || ''}`.toLowerCase();
+  let s = 0;
+  if (NOVELTY.test(v.name || '')) s -= 50;
+  if (/premium/.test(id)) s += 30;
+  else if (/enhanced|neural|natural/.test(id)) s += 20;
+  else if (/compact|eloquence/.test(id)) s -= 5;
+  if (GOOD.test(v.name || '')) s += 10;
+  if (v.lang.replace('_', '-').toLowerCase() === lang.toLowerCase()) s += 4;
+  if (v.default) s += 2;
+  if (v.localService) s += 1; // works offline
+  return s;
+}
+
+/** English voices, best first, leaving out joke voices (unless that's all there is). */
+export function rankVoices(voices, lang = navigator.language || 'en-US') {
+  const ranked = voices
+    .map((v) => ({ v, s: voiceScore(v, lang.startsWith('en') ? lang : 'en-US') }))
+    .filter(({ s }) => s > -100)
+    .sort((a, b) => b.s - a.s || a.v.name.localeCompare(b.v.name));
+  const serious = ranked.filter(({ s }) => s > -20);
+  return (serious.length ? serious : ranked).map(({ v }) => v);
+}
+
+/** "Ava (Premium)" style label for the picker. */
+export function voiceLabel(v) {
+  const id = `${v.voiceURI} ${v.name}`.toLowerCase();
+  const tier = /premium/.test(id) ? 'Premium' : /enhanced/.test(id) ? 'Enhanced' : '';
+  const name = v.name.replace(/\s*\((enhanced|premium)\)/i, '');
+  return `${name}${tier ? ` (${tier})` : ''} · ${v.lang}`;
+}
+
+export class Speaker extends EventTarget {
+  constructor({ voiceURI = null } = {}) {
+    super();
     this.enabled = 'speechSynthesis' in window;
     this.voice = null;
+    this.voices = [];
+    this.preferred = voiceURI;
     this.unlocked = false;
     if (this.enabled) {
-      const pick = () => {
-        const voices = speechSynthesis.getVoices();
-        this.voice =
-          voices.find((v) => v.lang === 'en-US' && v.localService) ||
-          voices.find((v) => v.lang?.startsWith('en') && v.localService) ||
-          voices.find((v) => v.lang?.startsWith('en')) ||
-          null;
+      const load = () => {
+        this.voices = rankVoices(speechSynthesis.getVoices());
+        this.pick();
+        this.dispatchEvent(new Event('voices'));
       };
-      pick();
-      speechSynthesis.addEventListener?.('voiceschanged', pick);
+      load();
+      speechSynthesis.addEventListener?.('voiceschanged', load);
     }
+  }
+
+  pick() {
+    this.voice = this.voices.find((v) => v.voiceURI === this.preferred) || this.voices[0] || null;
+  }
+
+  /** Use this voice (by voiceURI); null goes back to the best available. */
+  setVoice(voiceURI) {
+    this.preferred = voiceURI || null;
+    this.pick();
   }
 
   /** iOS only allows speech after a tap; call this from a tap handler once. */
@@ -88,8 +138,11 @@ export class Speaker {
     if (!this.enabled || !text) return;
     if (interrupt) speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    if (this.voice) u.voice = this.voice;
-    u.rate = 0.95;
+    if (this.voice) {
+      u.voice = this.voice;
+      u.lang = this.voice.lang;
+    }
+    u.rate = 1;
     speechSynthesis.speak(u);
   }
 }
