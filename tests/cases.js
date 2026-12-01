@@ -129,7 +129,9 @@ const fmt = (d) =>
   d ? `${d.status} ${d.best ? (d.best.signal ? `result ${d.best.signal}` : d.best.options?.[0]?.map((m) => m.san).join(' ')) : ''}` : '–';
 
 async function main() {
-  const index = await (await fetch(`${BASE}index.json`)).json();
+  // ?only=2026-12-01 shows just the cases whose folder contains that text.
+  const only = new URLSearchParams(location.search).get('only');
+  const index = (await (await fetch(`${BASE}index.json`)).json()).filter((d) => !only || d.includes(only));
   const out = document.getElementById('cases');
   const rows = [];
   for (const dir of index) {
