@@ -160,10 +160,12 @@ never needs to tell a knight from a bishop:
    reverse capture (Qb3xb8 and ...Rb8xb3 change the same squares), and
    "Qxd5" from "Qc1, then Rxe5". It also considers the other side's moves (a
    move out of turn), a move and a reply between two people, and "nothing
-   moved". Squares the change detector saw no change on keep what they held
-   on the last confirmed board: the network's occasional mistakes there (a
-   tall queen on g4 looking as if it stands on h4 too) can't turn a shadow
-   into a "move". When two moves leave the same pattern on the squares it
+   moved". A square that neither the change detector nor the network sees
+   any change on keeps what it held, so a shadow can't turn into a "move"
+   (every move has to empty a square that still looks full), even where the
+   network is fooled, e.g. by a tall queen on g4 that seems to stand on h4
+   too. Where the two disagree, the network decides: the change detector
+   sometimes misses a pawn leaving its square. When two moves leave the same pattern on the squares it
    can see clearly, the change detector's reading breaks the tie. When no
    legal move fits (a square that visibly changed says otherwise), the app
    says what's wrong instead of guessing: two pieces moved, castling through

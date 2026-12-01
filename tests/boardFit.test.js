@@ -34,11 +34,11 @@ const rawMoves = (fen, ...uci) => {
   }
   return p;
 };
-function read(fen, probs, { person = true, expectedKey = null, changeKey = null, change = null, trustSteady = true } = {}) {
+function read(fen, probs, { person = true, expectedKey = null, changeKey = null, change = null } = {}) {
   const chess = new Chess(fen);
   const legal = chess.moves({ verbose: true });
   const followUps = person ? (m) => new Chess(m.after).moves({ verbose: true }) : null;
-  return readBoard({ fen, legal, followUps, probs, expectedKey, changeKey, change, trustSteady }, MODEL);
+  return readBoard({ fen, legal, followUps, probs, expectedKey, changeKey, change }, MODEL);
 }
 
 const onlyChanged = (squares) => Object.fromEntries(SQUARES.map((s) => [s, squares[s] ?? 0]));
@@ -134,11 +134,11 @@ test('board fit: a single illegal move and a board out of step are explained', (
   const real = rawMoves(app, 'b8c6', 'd1d5');
   // Two players: that's Nc6 and then Qxd5, which puts the game right again.
   eq(read(app, view(real)).best.key, 'b8c6 d1d5');
-  // The same, measured from a board taken after Undo + "Board matches"
-  // (b8 and c6 look unchanged): still read, as long as unchanged squares
-  // aren't held to the game's position then.
+  // The same when b8 and c6 look unchanged to the change detector (the
+  // board was already like that when the camera last took it in): the
+  // classifier sees them differ from the game, so they aren't held to it.
   const change = onlyChanged({ d1: 1, d5: 1 });
-  eq(read(app, view(real), { change, trustSteady: false }).best.key, 'b8c6 d1d5');
+  eq(read(app, view(real), { change }).best.key, 'b8c6 d1d5');
   // Against the computer there are no two-move readings: say what's wrong.
   const r2 = read(app, view(real), { person: false });
   eq(r2.status, 'unexplained');
@@ -170,6 +170,14 @@ test('board fit: a piece missing from the board fits no move', () => {
   const words = explainBoard(fen, r.seen, { putBack: true });
   eq(words.text, 'Not back yet: put the black pawn back on d4.');
   assert(/put the black pawn back on D 4/.test(words.spoken), words.spoken);
+});
+
+test('board fit: a move is read even where the change detector missed a square', () => {
+  // From a real game: fxe3, but only e3 changed for the change detector; the
+  // classifier sees f2 empty.
+  const fen = 'rnbqkbnr/ppp1pppp/8/8/3P4/2N1p3/PPP2PPP/R1BQKBNR w KQkq - 0 4';
+  const r = read(fen, view(afterMoves(fen, 'f2e3')), { change: onlyChanged({ e3: 1 }) });
+  eq([r.status, r.best?.key], ['confident', 'f2e3']);
 });
 
 test('board fit: a move whose landing square the classifier missed still asks which move', () => {

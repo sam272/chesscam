@@ -33,9 +33,13 @@ export function occupancy(placement) {
 }
 
 /**
- * The classifier's view with the steady squares (no change seen there by the
- * change detector) pulled toward what they held before (occ): see
- * MODEL.steadyBelow. Returns probs itself when there's no change map.
+ * The classifier's view with the steady squares held to what they held
+ * before (occ): a square the change detector saw no change on (below
+ * MODEL.steadyBelow) AND that the classifier still sees as the game has it
+ * almost certainly didn't change. Where the two disagree (the change detector
+ * missed a piece leaving, or the classifier is fooled by a tall piece in
+ * front), the classifier's view counts as usual. Returns probs itself when
+ * there's no change map.
  */
 export function steadied(probs, occ, change, cfg) {
   if (!change || !cfg.steadyWeight) return probs;
@@ -43,6 +47,8 @@ export function steadied(probs, occ, change, cfg) {
   const out = Float32Array.from(probs);
   for (let i = 0; i < 64; i++) {
     if ((change[SQUARES[i]] ?? 1) >= cfg.steadyBelow) continue;
+    const q = [probs[i * 3], probs[i * 3 + 1], probs[i * 3 + 2]];
+    if (q.indexOf(Math.max(...q)) !== occ[i]) continue;
     for (let c = 0; c < 3; c++) out[i * 3 + c] = (1 - w) * probs[i * 3 + c] + (c === occ[i] ? w : 0);
   }
   return out;
@@ -107,10 +113,8 @@ function otherSideCandidates(fen) {
  *   change: how much each square changed ({ a1: 0..1 }), if known; only
  *           squares that visibly changed can show a reading is wrong (the
  *           classifier's occasional mistakes on hidden squares don't move),
- *           and squares that didn't change at all hold what they held
- *   trustSteady: false when the board the change was measured from may not
- *           match fen (after Undo + "Board matches"): then unchanged squares
- *           are left to the classifier, so a board out of step can show
+ *           and squares that didn't change and still look as the game has
+ *           them hold what they held (see steadied)
  * Returns { status, best?, move?, candidates, seen, margin, contradictions }:
  *   'confident'    best is the move (group) played
  *   'out-of-turn'  move is the other side's move (chess.js verbose move)
@@ -118,9 +122,9 @@ function otherSideCandidates(fen) {
  *   'uncertain'    candidates are the likely moves, best first
  *   'unexplained'  no legal move fits; seen says what changed
  */
-export function readBoard({ fen, legal, followUps = null, probs, expectedKey = null, changeKey = null, change = null, trustSteady = true }, cfg) {
+export function readBoard({ fen, legal, followUps = null, probs, expectedKey = null, changeKey = null, change = null }, cfg) {
   const before = placementFromFen(fen);
-  const logp = logProbs(trustSteady ? steadied(probs, occupancy(before), change, cfg) : probs);
+  const logp = logProbs(steadied(probs, occupancy(before), change, cfg));
   const changed = change ? (sq) => (change[sq] ?? 0) >= cfg.changedMin : () => true;
   const contradictions = (g) => {
     const occ = occupancy(g.after);

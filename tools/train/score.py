@@ -47,7 +47,8 @@ def steadied(p, before, change):
     q = p.copy()
     w = CFG['steadyWeight']
     for i in range(64):
-        if change.get(chess.square_name(i), 1) < CFG['steadyBelow']:
+        # Unchanged for the change detector, and the classifier agrees with the game.
+        if change.get(chess.square_name(i), 1) < CFG['steadyBelow'] and p[i].argmax() == before[i]:
             q[i] = (1 - w) * p[i]
             q[i, before[i]] += w
     return q

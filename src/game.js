@@ -252,10 +252,9 @@ export class Game extends EventTarget {
    * accepted board. probs: the square classifier's view of the board
    * (Float32Array(192), see vision/squareModel.js) when available; it then
    * decides the move, with the change detector as a tie-break. final: false
-   * while the camera will look again before asking. trustSteady: whether the
-   * camera's reference board is known to match the game (see readBoard).
+   * while the camera will look again before asking.
    */
-  async onBoardSettled({ change, maxChange, changedCount, spill = null, pillar = null, final = true, probs = null, trustSteady = true }) {
+  async onBoardSettled({ change, maxChange, changedCount, spill = null, pillar = null, final = true, probs = null }) {
     if (!this.watching) return { status: 'ignored', accepted: false };
     // While a result waits for confirmation, read the board as before it.
     const phase = this.phase === 'confirm' ? this.proposal.prevPhase : this.phase;
@@ -280,7 +279,7 @@ export class Game extends EventTarget {
     let read = null;
     if (probs && decision.status !== 'none' && decision.status !== 'busy') {
       const changeKey = decision.status === 'confident' && !decision.best.signal ? decision.best.key : null;
-      read = readBoard({ fen, legal, followUps, probs, expectedKey, changeKey, change, trustSteady }, MODEL);
+      read = readBoard({ fen, legal, followUps, probs, expectedKey, changeKey, change }, MODEL);
       this.lastRead = read;
       const status = read.status === 'confident' || read.status === 'none' ? read.status : 'uncertain';
       decision = { status, best: read.best || null, candidates: read.candidates };
