@@ -47,8 +47,9 @@ export const DEFAULT_SETTINGS = {
   showDebug: false,
   share: false, // share board photos through the relay (config.js SHARING; tuning.js)
   tuning: false, // keep photos on the phone to share by hand instead (tuning.js)
-  cameraId: null, // chosen camera/lens, remembered between visits
+  cameraId: null, // camera/lens in use, remembered between visits
   cameraLabel: '',
+  cameraChosen: false, // the player picked it; otherwise the widest lens is used each time
   zoom: null,
 };
 

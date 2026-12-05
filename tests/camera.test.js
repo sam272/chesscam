@@ -61,12 +61,44 @@ test('camera names: iPhone lenses and generic Android cameras', async () => {
   }
 });
 
-test('by default, a single lens is chosen over a lens-switching one', async () => {
-  const fake = fakeCameras(IPHONE, { defaultId: 'triple' });
+test('by default, the widest single lens is used (the ultra wide), never one that switches lenses', async () => {
+  for (const defaultId of ['triple', 'wide']) {
+    const fake = fakeCameras(IPHONE, { defaultId });
+    const cam = new CameraSource();
+    try {
+      await cam.start();
+      eq(cam.deviceId, 'ultra', `browser offered ${defaultId}`);
+    } finally {
+      cam.stop();
+      fake.restore();
+    }
+  }
+});
+
+test('a phone without an ultra wide gets its ordinary lens, not the lens-switching one', async () => {
+  const fake = fakeCameras(IPHONE.filter(([id]) => id !== 'ultra'), { defaultId: 'triple' });
   const cam = new CameraSource();
   try {
     await cam.start();
     eq(cam.deviceId, 'wide');
+  } finally {
+    cam.stop();
+    fake.restore();
+  }
+});
+
+test('where the browser offers zoom, the camera zooms all the way out', async () => {
+  const fake = fakeCameras([['a', 'camera2 0, facing back']]);
+  const cam = new CameraSource();
+  try {
+    await cam.start();
+    const track = cam.stream.getVideoTracks()[0];
+    let zoom = 1;
+    track.getCapabilities = () => ({ zoom: { min: 0.6, max: 8, step: 0.1 } });
+    track.getSettings = () => ({ deviceId: 'a', zoom });
+    track.applyConstraints = async ({ advanced }) => { zoom = advanced[0].zoom; };
+    await cam.zoomOut();
+    eq(zoom, 0.6);
   } finally {
     cam.stop();
     fake.restore();

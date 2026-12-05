@@ -18,8 +18,9 @@ the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
    game, turn off Auto-Lock while you play.
 2. Put the phone on a tripod at the **side** of the board, level with the
    middle, looking down at roughly 45–55°: about the view from a chair at
-   the side. Portrait is fine, and the 0.5× lens is fine if the whole board
-   doesn't fit otherwise. This is the setup KnightVision is tuned and tested
+   the side. Portrait is fine. The app starts with the widest lens (the
+   0.5× ultra wide on iPhone; zoomed all the way out where Android allows
+   it), which fits the whole board in from closer. This is the setup KnightVision is tuned and tested
    for; it copes down to about 25° from the side. Low views from a corner
    (around 35°) are the weakest: the board can occasionally be misplaced, so
    check the grid lines up.
@@ -29,10 +30,10 @@ the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
    board by itself and works out which side White is on. If the grid
    doesn't line up, tap **Find board** again or drag the four markers onto
    the corners of the playing area; tap **Rotate** if White's side is wrong.
-   If the phone has more than one camera, pick one under **Camera**: the
-   ultra-wide lens helps when the tripod is close to the board, and a
-   single lens is better than "Auto", which can switch lenses by itself
-   mid-game. Each camera remembers its own setup.
+   If the phone has more than one camera, you can pick another under
+   **Camera** (it's remembered from then on); a single lens is better than
+   "Auto", which can switch lenses by itself mid-game. Each camera
+   remembers its own setup.
    When the game starts, the app checks it can clearly see every square of
    the starting position. If it can't (often a set, light or camera angle
    it hasn't learned yet), it shows a warning naming the squares; the game

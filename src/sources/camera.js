@@ -4,8 +4,10 @@
 // Wide Camera", "Back Telephoto Camera") plus combined ones ("Back Dual Wide
 // Camera", "Back Triple Camera") that switch lenses by themselves, for
 // example when focusing close up. A lens switch mid-game shifts the whole
-// picture, so the app prefers a single lens. Android phones usually list one
-// or two rear cameras and often offer zoom instead.
+// picture, so the app prefers a single lens: the widest one (the ultra wide,
+// 0.5×) unless the player picks another, since it fits the whole board in
+// from closer. Android phones usually list one or two rear cameras without
+// saying which is wider, and often offer zoom instead (zoomOut()).
 
 import { VISION } from '../config.js';
 
@@ -64,8 +66,8 @@ export class CameraSource {
 
   /**
    * Start a camera: the remembered one if it's still there, otherwise the
-   * rear camera (switching to a single lens if the browser picked a combined
-   * one).
+   * widest single rear lens (the ultra wide), or failing that the ordinary
+   * rear lens instead of a combined one that switches lenses by itself.
    */
   async start({ deviceId = null, label = '' } = {}) {
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -82,8 +84,9 @@ export class CameraSource {
     await this.open({ facingMode: { ideal: 'environment' } });
     const cams = await this.listCameras();
     const byLabel = label && cams.find((c) => c.label === label);
+    const widest = cams.find((c) => c.name === 'Ultra wide (0.5×)');
     const single = cams.find((c) => c.name === 'Wide (1×)');
-    const wanted = byLabel || (/dual|triple/i.test(this.label) && single);
+    const wanted = byLabel || widest || (/dual|triple/i.test(this.label) && single);
     if (wanted && wanted.deviceId !== this.deviceId) await this.switchTo(wanted.deviceId);
   }
 
@@ -126,6 +129,12 @@ export class CameraSource {
     const caps = track?.getCapabilities?.();
     if (!caps?.zoom || caps.zoom.max <= caps.zoom.min) return null;
     return { min: caps.zoom.min, max: caps.zoom.max, step: caps.zoom.step || 0.1, value: track.getSettings().zoom ?? caps.zoom.min };
+  }
+
+  /** Zoom all the way out, where the browser lets us (the widest view this camera has). */
+  async zoomOut() {
+    const zoom = this.zoomRange;
+    if (zoom && zoom.value > zoom.min) await this.setZoom(zoom.min);
   }
 
   async setZoom(value) {

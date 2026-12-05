@@ -218,11 +218,14 @@ async function useSource(kind) {
   // The simulator shows the recommended setup: from the side, about 50° up,
   // with a wooden set.
   app.source = kind === 'simulator' ? new SimulatedBoard({ azimuth: 270, elevation: 50, style: 'wood' }) : new CameraSource();
-  await app.source.start({ deviceId: app.settings.cameraId, label: app.settings.cameraLabel });
+  // The widest lens, zoomed all the way out, unless the player chose a camera or zoom.
+  const chosen = app.settings.cameraChosen;
+  await app.source.start(chosen ? { deviceId: app.settings.cameraId, label: app.settings.cameraLabel } : {});
   if (kind === 'camera') {
     if (MODEL.enabled) app.model.load();
     rememberCamera();
     if (app.settings.zoom && app.source.zoomRange) await app.source.setZoom(app.settings.zoom);
+    else await app.source.zoomOut();
   }
   viewport.setSource(app.source);
   if (kind === 'simulator') {
@@ -351,6 +354,7 @@ $('opt-camera').addEventListener('change', async (e) => {
     refreshCameraControls();
     return;
   }
+  app.settings.cameraChosen = true;
   rememberCamera();
   viewport.layout();
   // A different lens sees the board differently: start from what's saved for
