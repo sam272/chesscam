@@ -17,10 +17,18 @@
 </head>
 <body>
   <header class="topbar">
-    <button id="btn-home" class="icon-btn" type="button" aria-label="Back to start" hidden>‹</button>
-    <h1>KnightVision</h1>
-    <span id="tuning-pill" class="pill" title="Sharing board photos" hidden>Sharing</span>
-    <span id="engine-status" class="pill" title="Chess engine status">Engine loading…</span>
+    <div class="topbar-row">
+      <button id="btn-home" class="icon-btn" type="button" aria-label="Back to start" hidden>‹</button>
+      <div class="brand"><img src="icons/icon.svg" alt="" width="26" height="26"><h1>KnightVision</h1></div>
+      <span id="tuning-pill" class="pill" title="Sharing board photos" hidden>Sharing</span>
+      <span id="engine-status" class="pill" title="Chess engine status">Engine loading…</span>
+    </div>
+    <!-- The home screen's big logo (the small one above shows on the other screens). -->
+    <div class="hero" id="hero">
+      <img class="hero-logo" src="icons/icon.svg" alt="" width="104" height="104">
+      <h1 class="hero-name">Knight<span>Vision</span></h1>
+      <p class="hero-tag">Play on a real chessboard. Your phone's camera reads every move.</p>
+    </div>
   </header>
 
   <main>

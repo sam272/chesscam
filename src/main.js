@@ -73,6 +73,7 @@ function show(screen) {
   app.screen = screen;
   for (const s of ['home', 'calibrate', 'game']) $(`screen-${s}`).hidden = s !== screen;
   $('btn-home').hidden = screen === 'home';
+  document.body.classList.toggle('home', screen === 'home');
   window.scrollTo(0, 0);
 }
 

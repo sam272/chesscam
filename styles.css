@@ -54,14 +54,42 @@ button, input, textarea { font: inherit; color: inherit; }
   position: sticky;
   top: 0;
   z-index: 5;
+  background: #1f2a24;
+  color: #f4f1ea;
+}
+.topbar-row {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: calc(env(safe-area-inset-top) + 8px) 16px 8px;
-  background: #1f2a24;
-  color: #f4f1ea;
 }
-.topbar h1 { font-size: 18px; margin: 0; flex: 1; letter-spacing: 0.2px; }
+.brand { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brand img { border-radius: 6px; flex: none; }
+.topbar h1 { font-size: 18px; margin: 0; letter-spacing: 0.2px; }
+
+/* Home: the bar scrolls away with a big logo under it instead of a small one in it. */
+.hero { display: none; }
+body.home .topbar {
+  position: relative;
+  border-radius: 0 0 28px 28px;
+  background: radial-gradient(ellipse 75% 60% at 50% 38%, rgba(95, 179, 138, 0.22), transparent 75%), #1f2a24;
+}
+body.home .brand { visibility: hidden; }
+body.home .hero {
+  display: block;
+  text-align: center;
+  padding: 6px 24px 30px;
+}
+.hero-logo {
+  display: block;
+  margin: 0 auto;
+  border-radius: 24px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.topbar .hero-name { font-size: 34px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.1; margin: 16px 0 6px; }
+.hero-name span { color: #5fb38a; }
+.hero-tag { margin: 0 auto; max-width: 300px; font-size: 15px; line-height: 1.4; color: rgba(244, 241, 234, 0.75); }
+body.home main { padding-top: 16px; }
 .icon-btn {
   background: none;
   border: 0;
