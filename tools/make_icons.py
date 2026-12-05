@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Renders the PNG app icons from icons/icon.svg with headless Chrome.
+"""Renders the PNG app icons from icons/logo.svg (the logo with the knight) with headless Chrome.
 
   python3 tools/make_icons.py      (set CHROME=/path/to/chrome if it isn't in the usual place)
 
 icon-192/512 keep the rounded tile; apple-touch-icon fills the square (iOS rounds
-it itself); the maskable icon also fills the square, with the knight shrunk into
-the middle 80% so Android's circle or squircle crop doesn't cut it.
+it itself); the maskable icon also fills the square, with the board, knight and
+camera shrunk into the middle 80% so Android's circle or squircle crop doesn't
+cut them. (icons/icon.svg, the plain board-and-camera icon for the browser tab
+and top bar, isn't rendered: it's used as it is.)
 """
 import os, shutil, subprocess, tempfile
 
@@ -16,10 +18,10 @@ CHROME = os.environ.get("CHROME") or next(
 if not CHROME:
     raise SystemExit("Chrome not found: set CHROME=/path/to/chrome")
 
-svg = open(os.path.join(ROOT, "icons", "icon.svg")).read()
+svg = open(os.path.join(ROOT, "icons", "logo.svg")).read()
 square = svg.replace('rx="112"', 'rx="0"')
-maskable = square.replace('<g id="knight" transform="', '<g id="knight" transform="translate(256 280) scale(0.82) translate(-256 -280) ')
-assert square != svg and maskable != square, "icon.svg no longer has the parts this script edits"
+maskable = square.replace('<g id="art">', '<g id="art" transform="translate(51.2 51.2) scale(0.8)">')
+assert square != svg and maskable != square, "logo.svg no longer has the parts this script edits"
 
 with tempfile.TemporaryDirectory() as tmp:
     for name, size, art in [("icon-192.png", 192, svg), ("icon-512.png", 512, svg),
