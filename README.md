@@ -61,9 +61,15 @@ too), and also offers the likely moves for the side to move in case it got
 that wrong. Until the board matches the game again it says what's still out
 of place ("Not back yet: put the black pawn back on d4"), and then "Thanks,
 that matches". No need for Undo: that takes back the last move *before*
-the mistake. **Enter move** lets you tap a move in on the screen, **Undo**
-takes back your last move, and **Debug view** shows which squares the
-camera thinks changed.
+the mistake.
+
+The buttons along the bottom during a game (press and hold one to see what
+it does): **Say again** repeats what the app last said, **Enter move** lets
+you tap a move in on the screen, **Undo move** takes back the last move,
+**Re-find board** lines the grid up again if the phone or board moved, and
+**End game** records a win, loss or draw (**Resign** against the computer).
+For development, `?debug` in the address shades the squares the camera
+thinks changed.
 
 **Settings** on the home screen holds the voice (with a Test button) and
 photo sharing.

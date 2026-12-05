@@ -333,7 +333,7 @@ export function explainBoard(fen, seen, { putBack = false } = {}) {
   // Anything else: say how to make the board match.
   return {
     text: todo
-      ? `The board doesn't match the game. To match the screen: ${todo}. (If the screen is wrong instead, use Undo or Enter move.)`
+      ? `The board doesn't match the game. To match the screen: ${todo}. (If the screen is wrong instead, use Undo move or Enter move.)`
       : "The board doesn't match the game. Set it to match the screen, or use Undo.",
     spoken: `The board doesn't match the game. ${said}`,
   };

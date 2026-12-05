@@ -68,7 +68,7 @@
           <li>Put the phone on a tripod at the <strong>side</strong> of the board, level with the middle, looking down at roughly 45–55° (about the view from a chair at the side). Portrait is fine. Use the 0.5× lens if the whole board doesn't fit.</li>
           <li>Even, bright light works best. Avoid strong shadows falling across the board.</li>
           <li>Set the pieces up in the starting position. The app finds the board by itself; if the grid doesn't line up, drag the four corner markers onto the corners of the playing area.</li>
-          <li>Keep the phone and board still during the game. If either gets bumped, tap <em>Recalibrate</em>.</li>
+          <li>Keep the phone and board still during the game. If either gets bumped, tap <em>Re-find board</em>.</li>
           <li>Safari and Chrome both work, on iPhone or Android. For a full-screen app, choose <em>Add to Home Screen</em> from the browser's Share or ⋮ menu.</li>
           <li>If the screen dims or locks during a game, turn off Auto-Lock while you play.</li>
         </ol>
@@ -166,14 +166,14 @@
           <ol id="move-list" class="move-list"></ol>
         </div>
       </div>
-      <nav class="toolbar" aria-label="Game controls">
-        <button id="btn-repeat" type="button">Repeat</button>
-        <button id="btn-enter" type="button" aria-pressed="false">Enter move</button>
-        <button id="btn-undo" type="button">Undo</button>
-        <button id="btn-recal" type="button">Recalibrate</button>
-        <button id="btn-debug" type="button" aria-pressed="false">Debug view</button>
-        <button id="btn-resign" type="button">Resign</button>
+      <nav class="toolbar" id="toolbar" aria-label="Game controls">
+        <button id="btn-repeat" type="button" title="Repeat what the app last said" data-tip="Repeat what the app last said"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5"/><path d="M18 7a7 7 0 0 1 0 10"/></svg><span class="label">Say again</span></button>
+        <button id="btn-enter" type="button" aria-pressed="false" title="Tap a move in on the board below, if the camera missed it" data-tip="Tap a move in on the board below, if the camera missed it"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 12.5V5a1.5 1.5 0 0 1 3 0v6"/><path d="M12.5 10.5a1.5 1.5 0 0 1 3 0v1"/><path d="M15.5 11a1.5 1.5 0 0 1 3 0v4.5A5.5 5.5 0 0 1 13 21h-1.2a5.5 5.5 0 0 1-4.6-2.5l-2.6-4a1.4 1.4 0 0 1 2.2-1.7l2.7 2.4"/></svg><span class="label">Enter move</span></button>
+        <button id="btn-undo" type="button" title="Take back the last move" data-tip="Take back the last move"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 13.5 4.5 9 9 4.5"/><path d="M4.5 9H15a5 5 0 0 1 0 10h-3.5"/></svg><span class="label">Undo move</span></button>
+        <button id="btn-recal" type="button" title="The phone or board moved: line the grid up again" data-tip="The phone or board moved: line the grid up again"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5V5a1 1 0 0 1 1-1h3.5"/><path d="M15.5 4H19a1 1 0 0 1 1 1v3.5"/><path d="M20 15.5V19a1 1 0 0 1-1 1h-3.5"/><path d="M8.5 20H5a1 1 0 0 1-1-1v-3.5"/><rect x="8" y="8" width="8" height="8" rx="0.5"/><path d="M12 8v8M8 12h8"/></svg><span class="label">Re-find board</span></button>
+        <button id="btn-resign" type="button" title="Record a win, loss or draw (asks first)" data-tip="Record a win, loss or draw (asks first)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 4 2.5 4H6"/></svg><span class="label">End game</span></button>
       </nav>
+      <div id="toolbar-tip" class="toolbar-tip" role="tooltip" hidden></div>
     </section>
   </main>
 

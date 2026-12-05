@@ -41,7 +41,9 @@ const app = {
   recalibrating: false,
   lastOrientAt: 0,
   loop: null,
-  debug: false,
+  // Shade the squares the camera thinks changed: for development, with
+  // ?debug in the address.
+  debug: new URLSearchParams(location.search).has('debug'),
   live: null,
   motion: 0,
   enterMode: false,
@@ -649,7 +651,9 @@ function renderGame() {
   }
   $('btn-undo').disabled = s.phase === 'over' || (!s.history.length && !s.pending);
   $('btn-resign').disabled = s.phase === 'over';
-  $('btn-resign').textContent = g.vsComputer ? 'Resign' : 'End game';
+  const resign = $('btn-resign');
+  resign.querySelector('.label').textContent = g.vsComputer ? 'Resign' : 'End game';
+  resign.dataset.tip = resign.title = g.vsComputer ? 'Resign this game (asks first)' : 'Record a win, loss or draw (asks first)';
 }
 
 // What the camera saw ------------------------------------------------------
@@ -1050,11 +1054,54 @@ $('btn-recal').addEventListener('click', () => {
   enterCalibration();
 });
 
-$('btn-debug').addEventListener('click', () => {
-  app.debug = !app.debug;
-  app.tracker.computeLive = app.debug;
-  $('btn-debug').setAttribute('aria-pressed', String(app.debug));
-});
+app.tracker.computeLive = app.debug;
+
+// Toolbar tips. On a computer, hovering shows each button's title. Phones
+// have no hover, so pressing and holding a button shows what it does in a
+// bubble above it, without pressing it.
+{
+  const tip = $('toolbar-tip');
+  let timer = null;
+  let hideTimer = null;
+  let shown = false; // the press that's ending showed the tip
+  const show = (btn) => {
+    tip.textContent = btn.dataset.tip;
+    tip.hidden = false;
+    const r = btn.getBoundingClientRect();
+    const x = r.left + r.width / 2 - tip.offsetWidth / 2;
+    tip.style.left = `${Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, x))}px`;
+    tip.style.top = `${Math.max(8, r.top - tip.offsetHeight - 8)}px`;
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => (tip.hidden = true), 3000);
+  };
+  for (const btn of $('toolbar').querySelectorAll('button')) {
+    btn.addEventListener('pointerdown', (e) => {
+      shown = false;
+      tip.hidden = true;
+      clearTimeout(timer);
+      if (e.pointerType === 'mouse') return;
+      timer = setTimeout(() => {
+        shown = true;
+        show(btn);
+      }, 500);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(type, () => clearTimeout(timer));
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  // Runs before the buttons' own handlers.
+  $('toolbar').addEventListener(
+    'click',
+    (e) => {
+      if (!shown) return;
+      shown = false;
+      e.stopPropagation();
+      e.preventDefault();
+    },
+    true,
+  );
+  // Keep the page clear of the toolbar, however many rows it takes.
+  new ResizeObserver(() => document.documentElement.style.setProperty('--toolbar-h', `${$('toolbar').offsetHeight}px`)).observe($('toolbar'));
+}
 
 $('btn-resign').addEventListener('click', () => {
   const g = app.game;

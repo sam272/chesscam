@@ -81,7 +81,8 @@ button, input, textarea { font: inherit; color: inherit; }
 .pill.ok { background: rgba(95, 179, 138, 0.3); }
 .pill.warn { background: rgba(255, 178, 92, 0.3); }
 
-main { max-width: 1100px; margin: 0 auto; padding: 12px 16px calc(env(safe-area-inset-bottom) + 90px); }
+/* (--toolbar-h: the game toolbar's height, set from main.js, so nothing hides under it.) */
+main { max-width: 1100px; margin: 0 auto; padding: 12px 16px max(calc(env(safe-area-inset-bottom) + 90px), calc(var(--toolbar-h, 0px) + 12px)); }
 
 /* ---------------------------------------------------------------- cards */
 .card {
@@ -280,24 +281,58 @@ button.link {
   right: 0;
   bottom: 0;
   z-index: 5;
-  display: flex;
+  /* Equal tiles, all in one row on a phone; on a narrower screen they wrap. */
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
   gap: 4px;
-  overflow-x: auto;
   padding: 8px 8px calc(env(safe-area-inset-bottom) + 8px);
   background: var(--surface);
   border-top: 1px solid var(--border);
 }
 .toolbar button {
-  flex: 1 0 auto;
-  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px;
+  padding: 8px 2px 6px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--bg);
   cursor: pointer;
-  min-height: 44px;
-  white-space: nowrap;
+  min-height: 56px;
+  font-size: 12px;
+  line-height: 1.15;
+  text-align: center;
+  /* Press and hold shows the tip, not the phone's own menu or a text selection. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.toolbar .icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .toolbar button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+.toolbar button:disabled { opacity: 0.45; cursor: default; }
+.toolbar-tip {
+  position: fixed;
+  z-index: 6;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 13px;
+  line-height: 1.3;
+  pointer-events: none;
+}
 
 /* ---------------------------------------------------------------- board */
 /* Squares never change size: tracks can't grow to fit a piece (minmax(0, 1fr)),

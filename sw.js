@@ -4,7 +4,7 @@
 // reuse files for 10 minutes, which otherwise hands out an old copy (or a
 // mix of old and new files) right after a deploy. Unchanged files come back
 // as a quick "not modified" and aren't downloaded again.
-const VERSION = 'knightvision-v17';
+const VERSION = 'knightvision-v18';
 
 const CORE = [
   './',
