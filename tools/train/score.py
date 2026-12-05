@@ -18,7 +18,7 @@ from data import labels, load_cases
 
 # Keep in step with MODEL in src/config.js.
 CFG = dict(acceptMargin=2, noneMargin=1, twoPlyPenalty=3, changedMin=0.35, sure=0.8, contradict=0.1,
-           unexplainedSquares=2, steadyBelow=0.2, steadyWeight=0.95)
+           unexplainedSquares=2, steadyBelow=0.2, steadyWeight=0.95, steadyPieceSure=0.9)
 NAMES = '.WB'
 
 
@@ -47,8 +47,10 @@ def steadied(p, before, change):
     q = p.copy()
     w = CFG['steadyWeight']
     for i in range(64):
-        # Unchanged for the change detector, and the classifier agrees with the game.
-        if change.get(chess.square_name(i), 1) < CFG['steadyBelow'] and p[i].argmax() == before[i]:
+        # Unchanged for the change detector, and the classifier agrees with the game
+        # (and is fairly sure, for a piece: one hidden behind a tall piece shows no change).
+        if (change.get(chess.square_name(i), 1) < CFG['steadyBelow'] and p[i].argmax() == before[i]
+                and (before[i] == 0 or p[i, before[i]] >= CFG['steadyPieceSure'])):
             q[i] = (1 - w) * p[i]
             q[i, before[i]] += w
     return q

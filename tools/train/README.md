@@ -25,7 +25,8 @@ share (see *Sharing photos* in the main README).
   of a game). Shared cases carry a `contributor` ID; sessions are grouped by
   it, so a player's games are held out together.
 - When a photo shows something else (an undo the board didn't follow, an
-  illegal move, a photo taken mid-move), say so in `labels.json` `fixes`.
+  illegal move, a photo taken mid-move or a moment late), say so in
+  `labels.json` `fixes`.
   `score.py` and a look at the squares the model disagrees with are the
   quickest way to find these: in the first two games, every disagreement
   above 90% sure turned out to be a labelling mistake.

@@ -66,8 +66,10 @@ export function describeCheck({ unclear }) {
  * MODEL.steadyBelow) AND that the classifier still sees as the game has it
  * almost certainly didn't change. Where the two disagree (the change detector
  * missed a piece leaving, or the classifier is fooled by a tall piece in
- * front), the classifier's view counts as usual. Returns probs itself when
- * there's no change map.
+ * front), the classifier's view counts as usual. A piece is only held where
+ * the classifier is also fairly sure of it (MODEL.steadyPieceSure): a square
+ * hidden behind a tall piece shows no change when its own piece leaves.
+ * Returns probs itself when there's no change map.
  */
 export function steadied(probs, occ, change, cfg) {
   if (!change || !cfg.steadyWeight) return probs;
@@ -77,6 +79,7 @@ export function steadied(probs, occ, change, cfg) {
     if ((change[SQUARES[i]] ?? 1) >= cfg.steadyBelow) continue;
     const q = [probs[i * 3], probs[i * 3 + 1], probs[i * 3 + 2]];
     if (q.indexOf(Math.max(...q)) !== occ[i]) continue;
+    if (occ[i] !== 0 && q[occ[i]] < (cfg.steadyPieceSure ?? 0)) continue;
     for (let c = 0; c < 3; c++) out[i * 3 + c] = (1 - w) * probs[i * 3 + c] + (c === occ[i] ? w : 0);
   }
   return out;

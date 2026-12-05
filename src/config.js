@@ -115,8 +115,12 @@ export const MODEL = {
   // move has to empty a square that still looks full. (Where the two
   // disagree, e.g. the change detector missed a pawn leaving f2, or a tall
   // queen on g4 looks as if it stands on h4 too, the classifier counts.)
+  // A piece is only held where the classifier is at least steadyPieceSure of
+  // it: a square hidden behind a tall piece (h7 behind a king on g7) shows no
+  // change when its pawn leaves, and the classifier half-sees the king there.
   steadyBelow: 0.2,
   steadyWeight: 0.95,
+  steadyPieceSure: 0.9,
   // Self-check when a game starts: the classifier should clearly see the
   // starting position (at least checkSure on each square's right answer). On
   // the developer's set it does (the worst square was 0.96, and no photo of

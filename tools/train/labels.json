@@ -1,5 +1,5 @@
 {
-  "_about": "What really happened in tuning cases, read off the photos. truth: the move made (uci), keyed by the start of the case id. fixes: pre = raw piece moves from the app's position to the real board in the before photo; post = raw piece moves seen in the after photo (for illegal moves; \"-d4\" = the piece on d4 was taken off; [] = nothing moved); move = the real move for scoring; no_after = the after photo doesn't show the move (taken mid-move or too early).",
+  "_about": "What really happened in tuning cases, read off the photos. truth: the move made (uci), keyed by the start of the case id. fixes: pre = raw piece moves from the app's position to the real board in the before photo; post = raw piece moves seen in the after photo (for illegal moves; \"-d4\" = the piece on d4 was taken off; [] = nothing moved); move = the real move for scoring; no_after = the after photo doesn't show the move (taken mid-move or too early); no_before = the before photo already shows the move (taken late).",
   "truth": {
     "2026-11-30T06-40-28": "b7b6", "2026-11-30T06-41-40": "d7d5", "2026-11-30T06-41-57": "b1c3",
     "2026-11-30T06-42-08": "b2b3", "2026-11-30T06-43-38": "g8f6", "2026-11-30T06-44-15": "f7f5",
@@ -12,7 +12,8 @@
     "2026-11-30T07-14-38": "f8e8",
     "2026-12-01T04-32-28": "b8c6", "2026-12-01T04-37-21": "d1d5", "2026-12-01T04-37-59": "d1d5",
     "2026-12-01T04-38-24": "d5d3",
-    "2026-12-01T06-50-58": "b1c3", "2026-12-01T07-40-31": "f3d4"
+    "2026-12-01T06-50-58": "b1c3", "2026-12-01T07-40-31": "f3d4",
+    "2026-12-05T05-34-03": "h7h6"
   },
   "fixes": {
     "2026-11-30T06-41-57": {"pre": ["d7d5"]}, "2026-11-30T06-42-08": {"pre": ["d7d5"]},
@@ -37,6 +38,14 @@
     "2026-12-01T06-57-43": {"post": []},
     "2026-12-01T07-35-19": {"post": ["e8c8", "a8d8"]},
     "2026-12-01T07-36-22": {"post": ["f7f5"]},
-    "2026-12-01T07-37-26": {"post": ["c6b4"]}
+    "2026-12-01T07-37-26": {"post": ["c6b4"]},
+    "2026-12-05T05-11-24": {"post": ["b8c6"]},
+    "2026-12-05T05-22-04": {"post": ["b2b8"]},
+    "2026-12-05T05-27-16": {"post": ["c1d3"]},
+    "2026-12-05T05-28-47": {"post": ["d1b1", "a1c1"]},
+    "2026-12-05T05-30-19": {"post": ["b4d3"]},
+    "2026-12-05T05-31-17": {"post": ["g1f3"]},
+    "2026-12-05T05-33-09": {"post": ["c7e7"]}, "2026-12-05T05-33-27": {"post": ["c7e7"]},
+    "2026-12-05T05-34-03": {"no_before": true}
   }
 }

@@ -178,7 +178,9 @@ never needs to tell a knight from a bishop:
    (every move has to empty a square that still looks full), even where the
    network is fooled, e.g. by a tall queen on g4 that seems to stand on h4
    too. Where the two disagree, the network decides: the change detector
-   sometimes misses a pawn leaving its square. When two moves leave the same pattern on the squares it
+   sometimes misses a pawn leaving its square. A piece is only held where
+   the network is also sure of it, since a square hidden behind a tall
+   piece (h7 behind a king on g7) shows no change when its pawn leaves. When two moves leave the same pattern on the squares it
    can see clearly, the change detector's reading breaks the tie. When no
    legal move fits (a square that visibly changed says otherwise), the app
    says what's wrong instead of guessing: two pieces moved, castling through

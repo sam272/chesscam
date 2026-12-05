@@ -154,6 +154,8 @@ def load_cases(root=DATA):
             info = (meta.get('photos') or {}).get(which)
             if b is None or not info or not os.path.exists(f'{d}/{which}.jpg'):
                 continue
+            if which == 'before' and fix.get('no_before'):
+                continue
             img = Image.open(f'{d}/{which}.jpg').convert('RGB')
             photos.append((which, crops(img, info['corners'], meta['rotation']), labels(b)))
         cases.append(dict(id=cid, key=cid[:19], session=session_of(cid, meta.get('contributor')), kind=meta['kind'], fen=meta['fen'],

@@ -180,6 +180,24 @@ test('board fit: a move is read even where the change detector missed a square',
   eq([r.status, r.best?.key], ['confident', 'f2e3']);
 });
 
+test('board fit: a pawn leaving a square hidden behind a tall piece is still read', () => {
+  // From a real game: ...h6, with the black king on g7 in front of h7 in the
+  // picture. The change detector saw nothing on h7 and the classifier,
+  // half-seeing the king, gave h7 0.69 black: not enough to hold the pawn there.
+  const fen = '8/2R1p1kp/8/1p2N3/1P6/KP1BP3/5PPP/8 b - - 0 24';
+  const probs = view(afterMoves(fen, 'h7h6'), { overrides: { h7: [0.27, 0.04, 0.69] } });
+  const r = read(fen, probs, { change: onlyChanged({ h6: 1, c7: 0.06 }) });
+  eq([r.status, r.best?.key], ['confident', 'h7h6']);
+});
+
+test('board fit: an empty square behind a tall piece stays empty', () => {
+  // From a real game: Qxf5, where the queen's head shows over g5 behind it.
+  const fen = 'r3kbnr/ppp3pp/2n5/1B2qp2/6Q1/2N1P3/PPPB2PP/2KR2NR w kq - 0 10';
+  const probs = view(afterMoves(fen, 'g4f5'), { overrides: { g5: [0.6, 0.37, 0.03], f5: [0.3, 0.65, 0.05] } });
+  const r = read(fen, probs, { change: onlyChanged({ g4: 1, f5: 1 }) });
+  eq([r.status, r.best?.key], ['confident', 'g4f5']);
+});
+
 test('board fit: a move whose landing square the classifier missed still asks which move', () => {
   const fen = new Chess().fen();
   const probs = view(afterMoves(fen, 'g1f3'), { overrides: { f3: [0.9, 0.05, 0.05] } });
