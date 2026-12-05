@@ -1,6 +1,10 @@
 // Offline support. Network first (so updates arrive right away when online),
 // falling back to the cached copy when offline. Bump VERSION to clear old caches.
-const VERSION = 'knightvision-v16';
+// Requests check with the server ('no-cache'): GitHub Pages lets browsers
+// reuse files for 10 minutes, which otherwise hands out an old copy (or a
+// mix of old and new files) right after a deploy. Unchanged files come back
+// as a quick "not modified" and aren't downloaded again.
+const VERSION = 'knightvision-v17';
 
 const CORE = [
   './',
@@ -42,7 +46,8 @@ const CORE = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(CORE)).then(() => self.skipWaiting()));
+  const fresh = CORE.map((url) => new Request(url, { cache: 'no-cache' }));
+  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(fresh)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -58,7 +63,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-cache' })
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();

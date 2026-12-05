@@ -158,7 +158,8 @@ function refreshVoices() {
   sel.textContent = '';
   for (const v of voices) sel.add(new Option(voiceLabel(v), v.voiceURI));
   sel.value = app.speaker.voice?.voiceURI || '';
-  $('voice-settings').hidden = !voices.length;
+  // (An older cached page has no Settings section: hide the field itself.)
+  ($('voice-settings') || sel.closest('.voice-field')).hidden = !voices.length;
   $('voice-tip').hidden = !voices.length || voices.some((v) => /premium|enhanced/i.test(`${v.voiceURI} ${v.name}`));
 }
 app.speaker.addEventListener('voices', refreshVoices);
