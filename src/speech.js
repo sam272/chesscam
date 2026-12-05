@@ -60,10 +60,18 @@ export function describeMove(move, { instructions = false } = {}) {
 // never pick these by default.
 const NOVELTY = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph|grandma|grandpa|eddy|flo|reed|rocko|sandy|shelley)\b/i;
 // Natural-sounding voices worth preferring when present.
-const GOOD = /^(ava|zoe|allison|samantha|susan|tom|evan|nathan|noelle|joelle|serena|daniel|kate|karen|moira|tessa|fiona|oliver|jamie|matilda|lee|aaron|nicky|google)/i;
+const GOOD = /^(ava|zoe|allison|samantha|susan|tom|evan|nathan|noelle|joelle|serena|daniel|kate|karen|moira|tessa|fiona|oliver|jamie|arthur|martha|stephanie|matilda|lee|aaron|nicky|google)/i;
+
+// The accent spoken by default: a British voice comes first when the device
+// has one (the best-sounding of them), whatever the phone's own language.
+// Without one, the most natural English voice is used.
+export const VOICE_LANG = 'en-GB';
+
+/** Is this voice in the default accent (en-GB, or en_GB on Android)? */
+export const inVoiceLang = (v, lang = VOICE_LANG) => (v?.lang || '').replace('_', '-').toLowerCase() === lang.toLowerCase();
 
 /** How good a voice is likely to sound: higher is better, below 0 is a joke voice. */
-export function voiceScore(v, lang = 'en-US') {
+export function voiceScore(v) {
   if (!v?.lang?.toLowerCase().startsWith('en')) return -100;
   const id = `${v.voiceURI || ''} ${v.name || ''}`.toLowerCase();
   let s = 0;
@@ -72,18 +80,17 @@ export function voiceScore(v, lang = 'en-US') {
   else if (/enhanced|neural|natural/.test(id)) s += 20;
   else if (/compact|eloquence/.test(id)) s -= 5;
   if (GOOD.test(v.name || '')) s += 10;
-  if (v.lang.replace('_', '-').toLowerCase() === lang.toLowerCase()) s += 4;
   if (v.default) s += 2;
   if (v.localService) s += 1; // works offline
   return s;
 }
 
-/** English voices, best first, leaving out joke voices (unless that's all there is). */
-export function rankVoices(voices, lang = navigator.language || 'en-US') {
+/** English voices, those in `lang` first, each best first, leaving out joke voices (unless that's all there is). */
+export function rankVoices(voices, lang = VOICE_LANG) {
   const ranked = voices
-    .map((v) => ({ v, s: voiceScore(v, lang.startsWith('en') ? lang : 'en-US') }))
+    .map((v) => ({ v, s: voiceScore(v), m: inVoiceLang(v, lang) ? 1 : 0 }))
     .filter(({ s }) => s > -100)
-    .sort((a, b) => b.s - a.s || a.v.name.localeCompare(b.v.name));
+    .sort((a, b) => b.m - a.m || b.s - a.s || a.v.name.localeCompare(b.v.name));
   const serious = ranked.filter(({ s }) => s > -20);
   return (serious.length ? serious : ranked).map(({ v }) => v);
 }
@@ -141,6 +148,8 @@ export class Speaker extends EventTarget {
     if (this.voice) {
       u.voice = this.voice;
       u.lang = this.voice.lang;
+    } else {
+      u.lang = VOICE_LANG; // voices not listed yet: ask for the accent anyway
     }
     u.rate = 1;
     speechSynthesis.speak(u);

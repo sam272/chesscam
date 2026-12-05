@@ -4,7 +4,7 @@
 import { Chess } from '../vendor/chessjs/chess.js';
 import { APP_NAME, VISION, MATCH, MODEL, SHARING } from './config.js';
 import { Engine, LEVELS } from './engine.js';
-import { Speaker, voiceLabel } from './speech.js';
+import { Speaker, voiceLabel, inVoiceLang } from './speech.js';
 import { Game } from './game.js';
 import { TuningRecorder } from './tuning.js';
 import { settings as settingsStore, calibration as calStore, currentGame, gameArchive } from './storage.js';
@@ -153,7 +153,7 @@ $('opt-announce-own').addEventListener('change', (e) => {
   saveSettings();
 });
 
-/** The voice picker: best voices first; the tip shows when only plain voices exist. */
+/** The voice picker: British voices first, best first; the tip shows when the voice in use is a plain one and no better British one is there. */
 function refreshVoices() {
   const sel = $('opt-voice');
   const voices = app.speaker.voices;
@@ -162,7 +162,8 @@ function refreshVoices() {
   sel.value = app.speaker.voice?.voiceURI || '';
   // (An older cached page has no Settings section: hide the field itself.)
   ($('voice-settings') || sel.closest('.voice-field')).hidden = !voices.length;
-  $('voice-tip').hidden = !voices.length || voices.some((v) => /premium|enhanced/i.test(`${v.voiceURI} ${v.name}`));
+  const natural = (v) => !!v && /premium|enhanced/i.test(`${v.voiceURI} ${v.name}`);
+  $('voice-tip').hidden = !voices.length || natural(app.speaker.voice) || voices.some((v) => natural(v) && inVoiceLang(v));
 }
 app.speaker.addEventListener('voices', refreshVoices);
 refreshVoices();

@@ -159,6 +159,21 @@ test('the voice picked is a natural one, never a joke voice', () => {
   eq(rankVoices([iphone[0]], 'en-US').map((x) => x.name), ['Albert']);
 });
 
+test('a British voice is spoken by default when the device has one, the best of them first', () => {
+  const v = (name, voiceURI, lang, extra = {}) => ({ name, voiceURI, lang, localService: true, ...extra });
+  const iphone = [
+    v('Zoe', 'com.apple.voice.premium.en-US.Zoe', 'en-US'),
+    v('Samantha', 'com.apple.voice.compact.en-US.Samantha', 'en-US', { default: true }),
+    v('Daniel', 'com.apple.voice.compact.en-GB.Daniel', 'en-GB'),
+    v('Serena', 'com.apple.voice.enhanced.en-GB.Serena', 'en-GB'),
+  ];
+  eq(rankVoices(iphone).map((x) => x.name), ['Serena', 'Daniel', 'Zoe', 'Samantha']);
+  // Android writes en_GB.
+  eq(rankVoices([iphone[0], v('English UK', 'en_GB-x-gba', 'en_GB')]).map((x) => x.name)[0], 'English UK');
+  // No British voice: the most natural English one.
+  eq(rankVoices(iphone.slice(0, 2)).map((x) => x.name)[0], 'Zoe');
+});
+
 test('speech for ordinary, capture, castling, en passant and promotion moves', () => {
   const c = new Chess();
   const nf3 = c.move('Nf3');

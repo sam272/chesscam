@@ -200,11 +200,12 @@ never needs to tell a knight from a bishop:
 Moves are validated with [chess.js](https://github.com/jhlywa/chess.js),
 the computer is [Stockfish 19](https://github.com/nmrugg/stockfish.js)
 (single-threaded "lite" WebAssembly build, about 1.9 MB) at ten strength
-levels, and speech uses the browser's built-in voices: the most natural
-English voice on the device is picked (iOS's joke voices are left out), and
-can be changed on the start screen. On iPhone, downloading a *Premium* or
-*Enhanced* voice (Settings → Accessibility → Spoken Content → Voices) makes
-the biggest difference. The square classifier runs on
+levels, and speech uses the browser's built-in voices: a British voice is
+used by default (the most natural one on the device; without one, the most
+natural English voice, and iOS's joke voices are left out), and it can be
+changed under Settings. On iPhone, downloading a UK *Premium* or *Enhanced*
+voice (Settings → Accessibility → Spoken Content → Voices) makes the biggest
+difference. The square classifier runs on
 [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.20.1 (MIT).
 
 ## Project layout
