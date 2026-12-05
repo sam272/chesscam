@@ -1,69 +1,36 @@
 #!/usr/bin/env python3
-"""Draws the PNG app icons (same design as icons/icon.svg) with no dependencies."""
-import os, struct, zlib
+"""Renders the PNG app icons from icons/icon.svg with headless Chrome.
+
+  python3 tools/make_icons.py      (set CHROME=/path/to/chrome if it isn't in the usual place)
+
+icon-192/512 keep the rounded tile; apple-touch-icon fills the square (iOS rounds
+it itself); the maskable icon also fills the square, with the knight shrunk into
+the middle 80% so Android's circle or squircle crop doesn't cut it.
+"""
+import os, shutil, subprocess, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BG = (0x1F, 0x2A, 0x24)
-LIGHT = (0xEC, 0xD8, 0xB6)
-DARK = (0xA9, 0x78, 0x4F)
-RING = (0xF4, 0xF1, 0xEA)
-LENS = (0x5F, 0xB3, 0x8A)
+CHROME = os.environ.get("CHROME") or next(
+    (p for p in ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                 shutil.which("google-chrome") or "", shutil.which("chromium") or ""] if p and os.path.exists(p)), None)
+if not CHROME:
+    raise SystemExit("Chrome not found: set CHROME=/path/to/chrome")
 
+svg = open(os.path.join(ROOT, "icons", "icon.svg")).read()
+square = svg.replace('rx="112"', 'rx="0"')
+maskable = square.replace('<g id="knight" transform="', '<g id="knight" transform="translate(256 280) scale(0.82) translate(-256 -280) ')
+assert square != svg and maskable != square, "icon.svg no longer has the parts this script edits"
 
-def color_at(x, y, rounded):
-    # coordinates in the 512 design space
-    if rounded:
-        r = 112
-        cx = min(max(x, r), 512 - r)
-        cy = min(max(y, r), 512 - r)
-        if (x - cx) ** 2 + (y - cy) ** 2 > r * r:
-            return None
-    d = ((x - 396) ** 2 + (y - 396) ** 2) ** 0.5
-    if d <= 24:
-        return LENS
-    if 53 <= d <= 71:
-        return RING
-    if d <= 86:
-        return BG
-    if 96 <= x < 416 and 96 <= y < 416:
-        cx, cy = int((x - 96) // 80), int((y - 96) // 80)
-        return LIGHT if (cx + cy) % 2 == 0 else DARK
-    return BG
-
-
-def render(size, rounded):
-    ss = 3  # supersampling for smooth edges
-    rows = []
-    for py in range(size):
-        row = bytearray([0])
-        for px in range(size):
-            acc = [0, 0, 0, 0]
-            for sy in range(ss):
-                for sx in range(ss):
-                    x = (px + (sx + 0.5) / ss) * 512 / size
-                    y = (py + (sy + 0.5) / ss) * 512 / size
-                    c = color_at(x, y, rounded)
-                    if c:
-                        acc[0] += c[0]; acc[1] += c[1]; acc[2] += c[2]; acc[3] += 255
-            n = ss * ss
-            a = acc[3] / n
-            if a:
-                row += bytes([int(acc[0] / (acc[3] / 255)), int(acc[1] / (acc[3] / 255)), int(acc[2] / (acc[3] / 255)), int(a)])
-            else:
-                row += bytes([0, 0, 0, 0])
-        rows.append(bytes(row))
-    raw = b"".join(rows)
-
-    def chunk(t, d):
-        c = struct.pack(">I", len(d)) + t + d
-        return c + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
-
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
-
-
-for name, size, rounded in [("icon-192.png", 192, True), ("icon-512.png", 512, True),
-                            ("icon-maskable-512.png", 512, False), ("apple-touch-icon.png", 180, False)]:
-    with open(os.path.join(ROOT, "icons", name), "wb") as f:
-        f.write(render(size, rounded))
-    print("wrote", name)
+with tempfile.TemporaryDirectory() as tmp:
+    for name, size, art in [("icon-192.png", 192, svg), ("icon-512.png", 512, svg),
+                            ("icon-maskable-512.png", 512, maskable), ("apple-touch-icon.png", 180, square)]:
+        page = os.path.join(tmp, "page.html")
+        sized = art.replace("<svg ", f'<svg width="{size}" height="{size}" ', 1)
+        with open(page, "w") as f:
+            f.write(f'<!doctype html><html><body style="margin:0;background:transparent">{sized}</body></html>')
+        out = os.path.join(ROOT, "icons", name)
+        subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+                        f"--user-data-dir={os.path.join(tmp, 'profile')}", "--force-device-scale-factor=1",
+                        "--default-background-color=00000000", f"--window-size={size},{size}",
+                        f"--screenshot={out}", "file://" + page], check=True, capture_output=True)
+        print("wrote", name)

@@ -1,10 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- KnightVision: a knight on a board seen from the side, as the camera sees it; its eye is the lens.
+       tools/make_icons.py renders the PNG icons from this file. -->
+  <defs><clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath></defs>
   <rect width="512" height="512" rx="112" fill="#1f2a24"/>
-  <g transform="translate(96 96)">
-    <rect width="320" height="320" rx="18" fill="#a9784f"/>
-    <path fill="#ecd8b6" d="M0 0h80v80H0zM160 0h80v80h-80zM80 80h80v80H80zM240 80h80v80h-80zM0 160h80v80H0zM160 160h80v80h-80zM80 240h80v80H80zM240 240h80v80h-80z"/>
+  <g clip-path="url(#tile)"><path fill="#a9784f" d="M98.4 450 L151 450 L118 512 L49 512.0ZM203.5 450 L256 450 L256 512 L187 512.0ZM308.5 450 L361 450 L394 512 L325 512.0ZM413.6 450 L466.1 450 L532 512 L463 512.0ZM91.4 407.2 L132.5 407.2 L98.4 450 L45.9 450.0ZM173.7 407.2 L214.8 407.2 L203.5 450 L151 450.0ZM256 407.2 L297.2 407.2 L308.5 450 L256 450.0ZM338.3 407.2 L379.5 407.2 L413.6 450 L361 450.0ZM157.5 375.9 L190.3 375.9 L173.7 407.2 L132.5 407.2ZM223.2 375.9 L256 375.9 L256 407.2 L214.8 407.2ZM288.8 375.9 L321.7 375.9 L338.3 407.2 L297.2 407.2ZM354.5 375.9 L387.4 375.9 L420.6 407.2 L379.5 407.2ZM150 352 L176.5 352 L157.5 375.9 L124.6 375.9ZM203 352 L229.5 352 L223.2 375.9 L190.3 375.9ZM256 352 L282.5 352 L288.8 375.9 L256 375.9ZM309 352 L335.5 352 L354.5 375.9 L321.7 375.9Z"/><path fill="#ecd8b6" d="M45.9 450 L98.4 450 L49 512 L-20 512.0ZM151 450 L203.5 450 L187 512 L118 512.0ZM256 450 L308.5 450 L325 512 L256 512.0ZM361 450 L413.6 450 L463 512 L394 512.0ZM132.5 407.2 L173.7 407.2 L151 450 L98.4 450.0ZM214.8 407.2 L256 407.2 L256 450 L203.5 450.0ZM297.2 407.2 L338.3 407.2 L361 450 L308.5 450.0ZM379.5 407.2 L420.6 407.2 L466.1 450 L413.6 450.0ZM124.6 375.9 L157.5 375.9 L132.5 407.2 L91.4 407.2ZM190.3 375.9 L223.2 375.9 L214.8 407.2 L173.7 407.2ZM256 375.9 L288.8 375.9 L297.2 407.2 L256 407.2ZM321.7 375.9 L354.5 375.9 L379.5 407.2 L338.3 407.2ZM176.5 352 L203 352 L190.3 375.9 L157.5 375.9ZM229.5 352 L256 352 L256 375.9 L223.2 375.9ZM282.5 352 L309 352 L321.7 375.9 L288.8 375.9ZM335.5 352 L362 352 L387.4 375.9 L354.5 375.9Z"/></g>
+  <g id="knight" transform="translate(256 0) scale(1.06) translate(-256 -22)">
+    <g fill="#f4f1ea" stroke="#1f2a24" stroke-width="10" stroke-linejoin="round" paint-order="stroke">
+      <path d="M176 372C172 336 196 306 230 268C206 282 180 290 160 290L148 276L138 288C126 282 120 270 126 254C130 232 160 196 200 160C222 140 246 122 268 110L290 66C300 86 306 104 312 122C360 160 382 260 352 372Z"/>
+      <rect x="150" y="372" width="212" height="30" rx="8"/>
+      <rect x="128" y="402" width="256" height="40" rx="12"/>
+    </g>
+    <path d="M304 136C340 176 352 262 334 364" fill="none" stroke="#1f2a24" stroke-width="10" stroke-linecap="round"/>
+    <circle cx="236" cy="170" r="21" fill="#1f2a24"/>
+    <circle cx="236" cy="170" r="10" fill="#5fb38a"/>
   </g>
-  <circle cx="396" cy="396" r="86" fill="#1f2a24"/>
-  <circle cx="396" cy="396" r="62" fill="none" stroke="#f4f1ea" stroke-width="18"/>
-  <circle cx="396" cy="396" r="24" fill="#5fb38a"/>
 </svg>
