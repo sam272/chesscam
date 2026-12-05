@@ -1,17 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <!-- KnightVision: a knight on a board seen from the side, as the camera sees it; its eye is the lens.
-       tools/make_icons.py renders the PNG icons from this file. -->
+       tools/make_icons.py renders the PNG icons from this file.
+       Knight: Font Awesome Free 6.7.2 "chess-knight" (solid), https://fontawesome.com, CC BY 4.0
+       (https://creativecommons.org/licenses/by/4.0/), Copyright 2024 Fonticons, Inc.; recoloured, outlined and placed on the board. -->
   <defs><clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath></defs>
   <rect width="512" height="512" rx="112" fill="#1f2a24"/>
   <g clip-path="url(#tile)"><path fill="#a9784f" d="M98.4 450 L151 450 L118 512 L49 512.0ZM203.5 450 L256 450 L256 512 L187 512.0ZM308.5 450 L361 450 L394 512 L325 512.0ZM413.6 450 L466.1 450 L532 512 L463 512.0ZM91.4 407.2 L132.5 407.2 L98.4 450 L45.9 450.0ZM173.7 407.2 L214.8 407.2 L203.5 450 L151 450.0ZM256 407.2 L297.2 407.2 L308.5 450 L256 450.0ZM338.3 407.2 L379.5 407.2 L413.6 450 L361 450.0ZM157.5 375.9 L190.3 375.9 L173.7 407.2 L132.5 407.2ZM223.2 375.9 L256 375.9 L256 407.2 L214.8 407.2ZM288.8 375.9 L321.7 375.9 L338.3 407.2 L297.2 407.2ZM354.5 375.9 L387.4 375.9 L420.6 407.2 L379.5 407.2ZM150 352 L176.5 352 L157.5 375.9 L124.6 375.9ZM203 352 L229.5 352 L223.2 375.9 L190.3 375.9ZM256 352 L282.5 352 L288.8 375.9 L256 375.9ZM309 352 L335.5 352 L354.5 375.9 L321.7 375.9Z"/><path fill="#ecd8b6" d="M45.9 450 L98.4 450 L49 512 L-20 512.0ZM151 450 L203.5 450 L187 512 L118 512.0ZM256 450 L308.5 450 L325 512 L256 512.0ZM361 450 L413.6 450 L463 512 L394 512.0ZM132.5 407.2 L173.7 407.2 L151 450 L98.4 450.0ZM214.8 407.2 L256 407.2 L256 450 L203.5 450.0ZM297.2 407.2 L338.3 407.2 L361 450 L308.5 450.0ZM379.5 407.2 L420.6 407.2 L466.1 450 L413.6 450.0ZM124.6 375.9 L157.5 375.9 L132.5 407.2 L91.4 407.2ZM190.3 375.9 L223.2 375.9 L214.8 407.2 L173.7 407.2ZM256 375.9 L288.8 375.9 L297.2 407.2 L256 407.2ZM321.7 375.9 L354.5 375.9 L379.5 407.2 L338.3 407.2ZM176.5 352 L203 352 L190.3 375.9 L157.5 375.9ZM229.5 352 L256 352 L256 375.9 L223.2 375.9ZM282.5 352 L309 352 L321.7 375.9 L288.8 375.9ZM335.5 352 L362 352 L387.4 375.9 L354.5 375.9Z"/></g>
-  <g id="knight" transform="translate(256 0) scale(1.06) translate(-256 -22)">
-    <g fill="#f4f1ea" stroke="#1f2a24" stroke-width="10" stroke-linejoin="round" paint-order="stroke">
-      <path d="M176 372C172 336 196 306 230 268C206 282 180 290 160 290L148 276L138 288C126 282 120 270 126 254C130 232 160 196 200 160C222 140 246 122 268 110L290 66C300 86 306 104 312 122C360 160 382 260 352 372Z"/>
-      <rect x="150" y="372" width="212" height="30" rx="8"/>
-      <rect x="128" y="402" width="256" height="40" rx="12"/>
-    </g>
-    <path d="M304 136C340 176 352 262 334 364" fill="none" stroke="#1f2a24" stroke-width="10" stroke-linecap="round"/>
-    <circle cx="236" cy="170" r="21" fill="#1f2a24"/>
-    <circle cx="236" cy="170" r="10" fill="#5fb38a"/>
+  <g id="knight" transform="translate(0 0)">
+    <path transform="translate(117 120) scale(0.62)" fill="#f4f1ea" stroke="#1f2a24" stroke-width="18" stroke-linejoin="round" paint-order="stroke" d="M96 48L82.7 61.3C70.7 73.3 64 89.5 64 106.5l0 132.4c0 10.7 5.3 20.7 14.2 26.6l10.6 7c14.3 9.6 32.7 10.7 48.1 3l3.2-1.6c2.6-1.3 5-2.8 7.3-4.5l49.4-37c6.6-5 15.7-5 22.3 0c10.2 7.7 9.9 23.1-.7 30.3L90.4 350C73.9 361.3 64 380 64 400l320 0 28.9-159c2.1-11.3 3.1-22.8 3.1-34.3l0-14.7C416 86 330 0 224 0L83.8 0C72.9 0 64 8.9 64 19.8c0 7.5 4.2 14.3 10.9 17.7L96 48zm24 68a20 20 0 1 1 40 0 20 20 0 1 1 -40 0zM22.6 473.4c-4.2 4.2-6.6 10-6.6 16C16 501.9 26.1 512 38.6 512l370.7 0c12.5 0 22.6-10.1 22.6-22.6c0-6-2.4-11.8-6.6-16L384 432 64 432 22.6 473.4z"/>
+    <circle cx="203.8" cy="191.92" r="7.5" fill="#5fb38a"/>
   </g>
 </svg>

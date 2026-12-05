@@ -309,3 +309,9 @@ KnightVision is licensed under the GNU General Public License v3.0 (see
 `LICENSE`). Bundled libraries keep their own licences, with the licence
 files alongside them: `vendor/stockfish` is GPL-3.0 and `vendor/chessjs` is
 BSD-2-Clause.
+
+The knight in the logo (`icons/`) is the "chess-knight" icon from
+[Font Awesome Free](https://fontawesome.com) 6.7.2 by Fonticons, Inc., used
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); it was
+recoloured, outlined and placed on a board. `tools/make_icons.py` renders the
+PNG icons from `icons/icon.svg`.
