@@ -109,6 +109,20 @@ test('sharing: a case the relay refuses is dropped; one it can\'t take now is ke
   eq((await relayUpload(429)).left, 1);
 });
 
+test('a move put in by hand without the camera asking keeps both photos and what the camera last saw', async () => {
+  const t = await fresh();
+  const { sim, corners } = setup();
+  t.noteReference(sim, corners, 'start');
+  const looks = { recent: [{ status: 'accepted', read: true, maxChange: 1, changedCount: 3, attempt: 0, secondsAgo: 41.2 }], tracker: { state: 'stable', quiet: 300, waiting: false, busy: false, attempt: 0, videoPaused: false } };
+  const id = await t.record('entered', { source: sim, corners, rotation: 0, fen: 'start', before: t.ref, looks });
+  await t.resolve(id, { how: 'entered', move: 'f6b2' });
+  const [c] = (await t.all()).filter((x) => x.id === id);
+  eq(c.meta.kind, 'entered');
+  eq(c.meta.outcome.move, 'f6b2');
+  eq(c.meta.looks, looks);
+  assert(c.before && c.after, 'both photos');
+});
+
 test('the self-check photo is saved as a labelled case, ready to upload', async () => {
   const t = await fresh();
   const { sim, corners } = setup();

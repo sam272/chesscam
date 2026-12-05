@@ -57,6 +57,7 @@ const app = {
   wakeLock: null,
   model: new SquareModel(), // the square classifier; loads when a camera game starts
   lastPhoto: null, // the board photo the last move was read from
+  looks: [], // what the camera made of its last few still boards (see noteLook)
 };
 
 app.speaker = new Speaker({ voiceURI: app.settings.voiceURI });
@@ -771,6 +772,36 @@ function tuningContext(extra) {
   };
 }
 
+/** Remember what the camera made of a still board (kept with 'entered' photos). */
+function noteLook(detail, status, read = false) {
+  app.looks.push({ at: Date.now(), status, read, maxChange: Math.round(detail.maxChange * 100) / 100, changedCount: detail.changedCount, attempt: detail.attempt });
+  if (app.looks.length > 6) app.looks.shift();
+}
+
+/**
+ * A move was put in by hand. If the camera asked about it, that's the
+ * answer. If it never did (it didn't notice the move, or never got a still
+ * look at it), keep the board before and now, with what the camera made of
+ * its last few looks, so the miss can be looked into.
+ */
+function noteEntered(fen, move) {
+  if (app.tuningCase) {
+    resolveTuning({ how: 'entered', move });
+    return;
+  }
+  if (!tuning.enabled || app.source?.kind !== 'camera' || tuning.ref?.fen !== fen) return;
+  const now = Date.now();
+  const t = app.tracker;
+  const looks = {
+    recent: app.looks.map(({ at, ...l }) => ({ ...l, secondsAgo: Math.round((now - at) / 100) / 10 })),
+    // ...and what it was doing when the move was put in.
+    tracker: { state: t.state, quiet: t.quiet, waiting: t.dirty, busy: t.busy, attempt: t.attempt, videoPaused: !!app.source.video?.paused },
+  };
+  tuning
+    .record('entered', tuningContext({ fen, before: tuning.ref, looks }))
+    .then((id) => tuning.resolve(id, { how: 'entered', move }));
+}
+
 /** Record what actually happened for the open tuning case, if any. */
 function resolveTuning(outcome) {
   const pending = app.tuningCase;
@@ -784,6 +815,7 @@ async function handleSettled(detail) {
   if (app.resyncOnSettle) {
     app.resyncOnSettle = false;
     setReference(detail.features);
+    noteLook(detail, 'resync');
     return;
   }
   if (app.game.phase === 'over') {
@@ -791,6 +823,8 @@ async function handleSettled(detail) {
     return;
   }
   app.handling = true;
+  // (The tracker holds its next look until this one is done.)
+  app.tracker.busy = true;
   try {
     const change = cellsToSquares(detail.change, app.rotation);
     // Something changed (and not a hand over half the board): see what's on
@@ -808,6 +842,7 @@ async function handleSettled(detail) {
       final: !(detail.attempt < MATCH.retries),
       probs: seen?.probs || null,
     });
+    noteLook(detail, res.status, !!seen);
     if (res.accepted) {
       // When sharing, the board before this move is now
       // known to be right: keep its photo as training data.
@@ -857,6 +892,7 @@ async function handleSettled(detail) {
     }
   } finally {
     app.handling = false;
+    app.tracker.busy = false;
   }
 }
 
@@ -995,7 +1031,11 @@ $('btn-result-cancel').addEventListener('click', () => app.game?.cancelResult())
 
 $('btn-execute-done').addEventListener('click', () => {
   const p = app.game?.pending;
-  if (p && app.game.manualMove(p.from, p.to)) requestResync();
+  const fen = app.game?.chess.fen();
+  if (p && app.game.manualMove(p.from, p.to)) {
+    noteEntered(fen, p.from + p.to + (p.promotion || ''));
+    requestResync();
+  }
 });
 
 $('btn-recal').addEventListener('click', () => {
@@ -1092,8 +1132,9 @@ async function onBoardTap(sq) {
   }
   const isPromo = g.chess.moves({ square: from, verbose: true }).some((m) => m.to === sq && m.promotion);
   const promotion = isPromo && g.phase === 'human' ? await pickPromotion() : undefined;
+  const fenBefore = g.chess.fen();
   if (g.manualMove(from, sq, promotion)) {
-    resolveTuning({ how: 'entered', move: from + sq });
+    noteEntered(fenBefore, from + sq + (typeof promotion === 'string' ? promotion : ''));
     requestResync();
     setEnterMode(false);
   }

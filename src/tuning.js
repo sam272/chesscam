@@ -1,5 +1,6 @@
 // Photos for improving KnightVision. When the camera isn't sure about a move
-// (or a move it read gets undone, or a move is out of turn or illegal), keep
+// (or a move it read gets undone, or a move is out of turn or illegal, or a
+// move has to be put in by hand without it having asked), keep
 // a photo of the board before and after, plus what the detector measured and
 // what actually happened. When sharing, also keep a photo of the board after
 // each move that's confirmed by the next one (kind 'board'), and the
@@ -162,7 +163,7 @@ export class TuningRecorder extends EventTarget {
     const d = ctx.detail || {};
     const meta = {
       id,
-      kind, // 'unsure' | 'undone' | 'out-of-turn' | 'unexplained' | 'board' | 'selfcheck' (for the last two, fen = what the before photo shows)
+      kind, // 'unsure' | 'undone' | 'out-of-turn' | 'unexplained' | 'entered' | 'board' | 'selfcheck' (for the last two, fen = what the before photo shows)
       app: APP_NAME,
       contributor: this.contributor || null,
       createdAt: new Date().toISOString(),
@@ -200,6 +201,7 @@ export class TuningRecorder extends EventTarget {
       explanation: ctx.explanation || null, // for 'unexplained': what the player was told
       model: probsBySquare(ctx.probs), // the square classifier's view of the after photo (the before photo for 'selfcheck')
       selfCheck: ctx.selfCheck || null, // for 'selfcheck': { ok, unclear, misread } on the starting position
+      looks: ctx.looks || null, // for 'entered': { recent: the camera's last few still boards, tracker: what it was doing } when the move was put in by hand
       photoTiming: 'judged', // photos are the frames the move was read from
       config: { VISION, MATCH },
       outcome: kind === 'board' || kind === 'selfcheck' ? { how: 'confirmed', at: new Date().toISOString() } : null,

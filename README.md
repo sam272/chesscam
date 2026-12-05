@@ -80,7 +80,8 @@ developer's private repo. A case is:
 - a photo of the board, cropped to the board and the pieces on it: at the
   start of each game (the self-check), after each move the next one
   confirmed, and before and after any move the camera wasn't sure about,
-  read out of turn, or read and then undone;
+  read out of turn, read and then undone, or missed (put in by hand
+  without the camera asking);
 - what the detector and the classifier measured (how much each square
   changed, the candidate moves and their scores, the camera angle and board
   corners);

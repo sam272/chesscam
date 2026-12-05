@@ -8,6 +8,12 @@
 // another look a few frames later (more frames averaged, and the phone's
 // auto-exposure has had longer to settle after the hand left).
 //
+// While the caller is still working on one look (busy: the square classifier
+// takes a moment on a phone), the next one waits rather than being lost, and
+// accepting a move doesn't cancel a look that movement since then asked for:
+// otherwise a quick reply made meanwhile would sit unseen until something
+// moved again.
+//
 // Events (EventTarget):
 //   'settled'  detail: { scores, z, max, change, pillarChange, maxChange,
 //                        changedCount, noise, features, attempt }
@@ -33,15 +39,20 @@ export class BoardTracker extends EventTarget {
     this.dirty = false;
     this.evalAt = cfg.stableFrames; // quiet frames needed before the next look
     this.attempt = 0; // looks since the last movement
+    this.busy = false; // the caller is still working on the last look: hold the next
+    this.movedSinceLook = false;
     this.state = 'idle';
     this.computeLive = false;
   }
 
-  /** Make `features` the baseline that changes are measured against. */
+  /**
+   * Make `features` the baseline that changes are measured against. If
+   * something moved since the last look, there's still a look to come.
+   */
   setReference(features) {
     this.reference = Float32Array.from(features);
     this.referenceMeans = cellMeans(this.reference, this.perCell);
-    this.dirty = false;
+    this.dirty = this.movedSinceLook;
   }
 
   /**
@@ -101,6 +112,7 @@ export class BoardTracker extends EventTarget {
       this.quiet = 0;
       this.recent = [];
       this.dirty = true;
+      this.movedSinceLook = true;
       this.attempt = 0;
       this.evalAt = this.cfg.stableFrames;
       this.state = 'moving';
@@ -111,13 +123,14 @@ export class BoardTracker extends EventTarget {
       if (this.quiet >= this.cfg.stableFrames) this.state = 'stable';
     }
 
-    const due = this.reference && this.dirty && this.quiet >= this.evalAt;
+    const due = this.reference && this.dirty && !this.busy && this.quiet >= this.evalAt;
     let live = null;
     if (due) live = this.evaluate(this.stableFeatures());
     else if (this.reference && this.computeLive) live = this.evaluate(features, means);
 
     if (due) {
       this.dirty = false;
+      this.movedSinceLook = false;
       this.dispatchEvent(new CustomEvent('settled', { detail: { ...live, attempt: this.attempt } }));
     }
 

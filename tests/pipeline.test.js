@@ -150,6 +150,44 @@ test('two players: back-to-back moves are recognised from pixels', () => {
   eq(`${d.status} ${d.best?.key}`, 'confident e2e4 e7e5');
 });
 
+// Game 5 of 2026-12-05: ...Bxb2+ came while Qxb5 was still being read, and
+// sat unseen until it was put in by hand.
+for (const replyWhen of ['board still again before the read is done', 'hand just gone when the read is done']) {
+  test(`two players: a reply made while the last move is being read is seen (${replyWhen})`, () => {
+    const env = setup(80);
+    const rot = env.sim.trueRotation();
+    for (let i = 0; i < VISION.stableFrames + 1; i++) frame(env);
+    env.tracker.setReference(env.tracker.latest);
+    const chess = new Chess();
+    const first = physicalMove(env, [['e2', 'e4']]);
+    eq(`${recognise(env, chess, first, rot).status}`, 'confident');
+    // The app starts reading e4; Black answers meanwhile.
+    env.tracker.busy = true;
+    let settled = null;
+    env.tracker.addEventListener('settled', (e) => (settled = e.detail));
+    if (replyWhen.startsWith('board still')) {
+      eq(physicalMove(env, [['e7', 'e5']]), null, 'no look while the app is busy');
+    } else {
+      env.sim.hand = [4.5, 6.5];
+      frame(env);
+      frame(env);
+      env.sim.place('e7', 'e5');
+      frame(env);
+      env.sim.hand = null;
+      frame(env);
+      frame(env);
+    }
+    // e4 is accepted: the board it was read from becomes the reference.
+    chess.move('e4');
+    env.tracker.setReference(first.features);
+    env.tracker.busy = false;
+    for (let i = 0; i < VISION.stableFrames + 12 && !settled; i++) frame(env);
+    assert(settled, 'the camera should look again without anything else moving');
+    const d = recognise(env, chess, settled, rot);
+    eq(`${d.status} ${d.best?.key}`, 'confident e7e5');
+  });
+}
+
 import { kingSignalCandidates } from '../src/vision/matcher.js';
 import { boardFitScore } from '../src/vision/orientation.js';
 import { cellMapForRotation } from '../src/vision/geometry.js';
