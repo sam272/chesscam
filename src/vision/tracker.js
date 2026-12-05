@@ -14,9 +14,14 @@
 // otherwise a quick reply made meanwhile would sit unseen until something
 // moved again.
 //
+// And while the board stays still, it takes another look every
+// idleLookFrames anyway: a move it somehow never saw being made (no look
+// came after it) is then read a few seconds late instead of never.
+//
 // Events (EventTarget):
 //   'settled'  detail: { scores, z, max, change, pillarChange, maxChange,
-//                        changedCount, noise, features, attempt }
+//                        changedCount, noise, features, attempt, idle }
+//   (idle: a look taken only because the board had been still a while)
 //   (change: per cell 0..1 from the squares themselves; pillarChange: from
 //   the upright strips where pieces stand, see sampler.js)
 //   'motion'   detail: { level }   (fires when movement starts)
@@ -41,6 +46,7 @@ export class BoardTracker extends EventTarget {
     this.attempt = 0; // looks since the last movement
     this.busy = false; // the caller is still working on the last look: hold the next
     this.movedSinceLook = false;
+    this.sinceLook = 0; // frames since the last look (or new reference)
     this.state = 'idle';
     this.computeLive = false;
   }
@@ -53,6 +59,7 @@ export class BoardTracker extends EventTarget {
     this.reference = Float32Array.from(features);
     this.referenceMeans = cellMeans(this.reference, this.perCell);
     this.dirty = this.movedSinceLook;
+    this.sinceLook = 0;
   }
 
   /**
@@ -123,15 +130,20 @@ export class BoardTracker extends EventTarget {
       if (this.quiet >= this.cfg.stableFrames) this.state = 'stable';
     }
 
-    const due = this.reference && this.dirty && !this.busy && this.quiet >= this.evalAt;
+    this.sinceLook++;
+    const looking = this.reference && !this.busy;
+    const due = looking && this.dirty && this.quiet >= this.evalAt;
+    const idle =
+      looking && !due && !!this.cfg.idleLookFrames && this.quiet >= this.cfg.stableFrames && this.sinceLook >= this.cfg.idleLookFrames;
     let live = null;
-    if (due) live = this.evaluate(this.stableFeatures());
+    if (due || idle) live = this.evaluate(this.stableFeatures());
     else if (this.reference && this.computeLive) live = this.evaluate(features, means);
 
-    if (due) {
+    if (due || idle) {
       this.dirty = false;
       this.movedSinceLook = false;
-      this.dispatchEvent(new CustomEvent('settled', { detail: { ...live, attempt: this.attempt } }));
+      this.sinceLook = 0;
+      this.dispatchEvent(new CustomEvent('settled', { detail: { ...live, attempt: this.attempt, idle } }));
     }
 
     this.dispatchEvent(new CustomEvent('frame', { detail: { motion, state: this.state, live } }));

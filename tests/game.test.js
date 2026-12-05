@@ -41,6 +41,11 @@ test('human move -> computer replies -> player makes the reply on the board', as
   const wrong = await game.onBoardSettled(seen('d7', 'd5'));
   eq(wrong.status, 'mismatch');
   eq(game.phase, 'execute');
+  // The camera keeps looking while it waits: that's said once, not every look.
+  const told = said.filter((t) => t.startsWith("That's not the move")).length;
+  eq((await game.onBoardSettled(seen('d7', 'd5'))).status, 'mismatch');
+  eq(said.filter((t) => t.startsWith("That's not the move")).length, told, 'said again');
+  eq(told, 1);
   const ok = await game.onBoardSettled(seen('e7', 'e5'));
   eq(ok.status, 'accepted');
   eq(game.phase, 'human');

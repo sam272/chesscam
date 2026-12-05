@@ -774,7 +774,7 @@ function tuningContext(extra) {
 
 /** Remember what the camera made of a still board (kept with 'entered' photos). */
 function noteLook(detail, status, read = false) {
-  app.looks.push({ at: Date.now(), status, read, maxChange: Math.round(detail.maxChange * 100) / 100, changedCount: detail.changedCount, attempt: detail.attempt });
+  app.looks.push({ at: Date.now(), status, read, idle: !!detail.idle, maxChange: Math.round(detail.maxChange * 100) / 100, changedCount: detail.changedCount, attempt: detail.attempt });
   if (app.looks.length > 6) app.looks.shift();
 }
 

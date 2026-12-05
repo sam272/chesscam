@@ -40,6 +40,12 @@ export const VISION = {
   // More than this many clearly-changed squares means a hand is still over
   // the board, or the camera/board was bumped.
   maxChangedSquares: 8,
+  // While the board stays still, look again after this many frames (about 4
+  // seconds) even if nothing was seen moving: a move the camera somehow never
+  // saw being made (...Bxb2+ in a game on 2026-12-05) is then read a few
+  // seconds late instead of never. Looks are cheap; the square classifier
+  // only runs when the board differs from the last accepted one.
+  idleLookFrames: 33,
 };
 
 export const MATCH = {

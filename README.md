@@ -133,7 +133,10 @@ never needs to tell a knight from a bishop:
 3. **Wait for stillness.** Each frame, a grid of colours is sampled from
    inside every square. When a hand moves over the board the samples jump;
    once they've been still for about half a second, the board has
-   "settled". The still frames are averaged to cut camera noise.
+   "settled". The still frames are averaged to cut camera noise. While the
+   board stays still the app also looks again every 4 seconds or so, so a
+   move it somehow never saw being made is read a little late rather than
+   never.
 4. **Measure change.** The settled board is compared with the last accepted
    position, square by square, with compensation for the camera's
    auto-exposure and a little wobble. What counts as "changed" is judged

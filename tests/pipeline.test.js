@@ -188,6 +188,28 @@ for (const replyWhen of ['board still again before the read is done', 'hand just
   });
 }
 
+test('while the board is still the camera looks now and then; a move it never saw being made is read', () => {
+  const env = setup(80);
+  const rot = env.sim.trueRotation();
+  for (let i = 0; i < VISION.stableFrames + 1; i++) frame(env);
+  env.tracker.setReference(env.tracker.latest);
+  let looks = [];
+  env.tracker.addEventListener('settled', (e) => looks.push(e.detail));
+  // Nothing moves: one look every idleLookFrames, and it sees nothing.
+  for (let i = 0; i < 2 * VISION.idleLookFrames + 1; i++) frame(env);
+  eq(looks.length, 2, 'looks while still');
+  assert(looks.every((l) => l.idle), 'marked idle');
+  eq(recognise(env, new Chess(), looks[1], rot).status, 'none');
+  // e4 is played while no frames come through, so no movement is ever seen.
+  env.sim.place('e2', 'e4');
+  env.tracker.resetFrames();
+  looks = [];
+  for (let i = 0; i < VISION.idleLookFrames + 1; i++) frame(env);
+  assert(looks.length, 'should look again within idleLookFrames');
+  const d = recognise(env, new Chess(), looks[0], rot);
+  eq(`${d.status} ${d.best?.key}`, 'confident e2e4');
+});
+
 import { kingSignalCandidates } from '../src/vision/matcher.js';
 import { boardFitScore } from '../src/vision/orientation.js';
 import { cellMapForRotation } from '../src/vision/geometry.js';

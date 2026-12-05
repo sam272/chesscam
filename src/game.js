@@ -303,6 +303,7 @@ export class Game extends EventTarget {
     }
 
     if (decision.status === 'none') {
+      this.mismatchSaid = null;
       // Pieces put back after a move out of turn or an illegal one: say so,
       // and back to the normal prompt.
       if (this.offBoard) {
@@ -348,7 +349,10 @@ export class Game extends EventTarget {
     const best = decision.best;
     if (this.phase === 'execute' && best.options[0][0].from + best.options[0][0].to !== expectedKey) {
       const { spoken, text } = describeMove(this.pending, { instructions: true });
-      this.speaker.say(`That's not the move I asked for. Please put it back and play: ${spoken}`);
+      // (Said once per wrong move: the camera keeps looking while it waits.)
+      const said = `${fen} ${best.key}`;
+      if (this.mismatchSaid !== said) this.speaker.say(`That's not the move I asked for. Please put it back and play: ${spoken}`);
+      this.mismatchSaid = said;
       this.status(`That's not the computer's move. Put it back and play ${text}`, 'warn');
       return { status: 'mismatch', accepted: false };
     }
