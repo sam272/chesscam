@@ -65,15 +65,14 @@ the mistake. **Enter move** lets you tap a move in on the screen, **Undo**
 takes back your last move, and **Debug view** shows which squares the
 camera thinks changed.
 
-No board handy? **Try the simulator** on the home screen draws a board in
-perspective that you can play on with the mouse.
+**Settings** on the home screen holds the voice (with a Test button) and
+photo sharing.
 
 ## Sharing photos
 
 The piece recognition learned from one chess set. To help it learn others,
-players tick **Share board photos** under *Help improve KnightVision* on the
-home screen (or tap **Share photos of this set** on the self-check
-warning). No account or token is needed: the app sends each case to a small
+players tick **Share board photos** under *Settings* on the home screen
+(or tap **Share photos of this set** on the self-check warning). No account or token is needed: the app sends each case to a small
 relay ([tools/relay/](tools/relay/README.md)), which stores it in the
 developer's private repo. A case is:
 
@@ -236,7 +235,9 @@ No build step and no Node.js needed.
 python3 tools/serve.py
 ```
 
-Then open <http://localhost:8000> for the app (use the simulator) or
+Then open <http://localhost:8000> for the app
+(<http://localhost:8000/?simulator> offers a simulated board to play on
+with the mouse, for trying changes without a camera) or
 <http://localhost:8000/tests/> for the tests. The tests include end-to-end
 runs where the simulator renders full games from several camera angles,
 with noise, hands and exposure changes, and the real vision code has to

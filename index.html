@@ -53,16 +53,12 @@
         </div>
         <p class="muted small vs-person">The app watches the board, checks every move is legal, and records the game.</p>
         <label class="check"><input id="opt-announce-own" type="checkbox"> <span id="lbl-announce">Read my moves back to me</span></label>
-        <div class="field voice-field">
-          <label class="field-inline">Voice <select id="opt-voice"></select></label>
-          <button id="btn-voice-test" type="button">Test</button>
-        </div>
-        <p id="voice-tip" class="muted small" hidden>For a more natural voice on iPhone, download one marked <em>Premium</em> or <em>Enhanced</em> (Ava, Zoe or Evan are good): Settings → Accessibility → Spoken Content → Voices → English. Then reopen this app and pick it here.</p>
         <div class="actions">
           <button id="btn-start-camera" class="primary" type="button">Set up the camera</button>
           <button id="btn-resume" type="button" hidden>Resume game</button>
         </div>
-        <button id="btn-start-sim" class="link" type="button">No board handy? Try the simulator</button>
+        <!-- For development only: shown with ?simulator in the address. -->
+        <button id="btn-start-sim" class="link" type="button" hidden>Try the simulator</button>
         <p id="home-error" class="error" role="alert" hidden></p>
       </div>
 
@@ -78,23 +74,34 @@
         </ol>
       </details>
 
-      <details class="card tips" id="tuning-card">
-        <summary>Help improve KnightVision</summary>
-        <p class="small">KnightVision learned to recognise pieces from photos of one chess set. Sharing photos of yours teaches it more sets, boards, lighting and phones.</p>
-        <div id="share-section" hidden>
-          <label class="check"><input id="opt-share" type="checkbox"> Share board photos</label>
-          <p class="muted small">What’s sent: a photo of the board when a game starts and after each move, and before and after any move the camera wasn’t sure about. Photos are cropped to the board and the pieces on it. Each photo comes with the position, what the camera measured, and your phone and browser type. No name or account. Photos go to the developer’s private storage, are only used to improve KnightVision, and stop the moment you turn this off. Your photo ID is <strong id="share-id"></strong>: quote it to have your photos deleted.</p>
-        </div>
-        <p id="tuning-stats" class="small"></p>
-        <details class="sub" id="keep-section">
-          <summary class="small">Rather share them by hand?</summary>
-          <p class="small">Keep photos on this phone instead (the start of each game and any move the camera wasn’t sure about), and send them as one .zip file when you like. AirDrop works. About 150 KB per move; at most 40 moves (6 MB) are kept, oldest dropped first.</p>
-          <label class="check"><input id="opt-keep" type="checkbox"> Keep photos on this phone</label>
-          <div class="actions">
-            <button id="btn-tuning-export" type="button">Share saved photos (.zip)</button>
-            <button id="btn-tuning-clear" type="button" class="danger">Delete saved</button>
+      <details class="card tips" id="settings-card">
+        <summary>Settings</summary>
+        <div class="settings-group" id="voice-settings">
+          <h3>Voice</h3>
+          <div class="field voice-field">
+            <select id="opt-voice" aria-label="Voice"></select>
+            <button id="btn-voice-test" type="button">Test</button>
           </div>
-        </details>
+          <p id="voice-tip" class="muted small" hidden>For a more natural voice on iPhone, download one marked <em>Premium</em> or <em>Enhanced</em> (Ava, Zoe or Evan are good): Settings → Accessibility → Spoken Content → Voices → English. Then reopen this app and pick it here.</p>
+        </div>
+        <div class="settings-group" id="tuning-settings">
+          <h3>Help improve KnightVision</h3>
+          <p class="small">KnightVision learned to recognise pieces from photos of one chess set. Sharing photos of yours teaches it more sets, boards, lighting and phones.</p>
+          <div id="share-section" hidden>
+            <label class="check"><input id="opt-share" type="checkbox"> Share board photos</label>
+            <p class="muted small">What’s sent: a photo of the board when a game starts and after each move, and before and after any move the camera wasn’t sure about. Photos are cropped to the board and the pieces on it. Each photo comes with the position, what the camera measured, and your phone and browser type. No name or account. Photos go to the developer’s private storage, are only used to improve KnightVision, and stop the moment you turn this off. Your photo ID is <strong id="share-id"></strong>: quote it to have your photos deleted.</p>
+          </div>
+          <p id="tuning-stats" class="small"></p>
+          <details class="sub" id="keep-section">
+            <summary class="small">Rather share them by hand?</summary>
+            <p class="small">Keep photos on this phone instead (the start of each game and any move the camera wasn’t sure about), and send them as one .zip file when you like. AirDrop works. About 150 KB per move; at most 40 moves (6 MB) are kept, oldest dropped first.</p>
+            <label class="check"><input id="opt-keep" type="checkbox"> Keep photos on this phone</label>
+            <div class="actions">
+              <button id="btn-tuning-export" type="button">Share saved photos (.zip)</button>
+              <button id="btn-tuning-clear" type="button" class="danger">Delete saved</button>
+            </div>
+          </details>
+        </div>
       </details>
 
       <div class="card">
@@ -142,7 +149,7 @@
           </div>
           <div id="check-banner" class="banner" hidden>
             <span id="check-text" class="check-text"></span>
-            <span id="check-share-note" class="muted small check-text" hidden>Sharing photos of this set helps KnightVision learn it. Only photos of the board are sent (see Help improve KnightVision on the home screen).</span>
+            <span id="check-share-note" class="muted small check-text" hidden>Sharing photos of this set helps KnightVision learn it. Only photos of the board are sent (see Settings on the home screen).</span>
             <button id="btn-check-share" type="button" hidden>Share photos of this set</button>
             <button id="btn-check-ok" type="button">OK</button>
           </div>

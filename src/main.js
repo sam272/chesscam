@@ -158,7 +158,7 @@ function refreshVoices() {
   sel.textContent = '';
   for (const v of voices) sel.add(new Option(voiceLabel(v), v.voiceURI));
   sel.value = app.speaker.voice?.voiceURI || '';
-  sel.closest('.voice-field').hidden = !voices.length;
+  $('voice-settings').hidden = !voices.length;
   $('voice-tip').hidden = !voices.length || voices.some((v) => /premium|enhanced/i.test(`${v.voiceURI} ${v.name}`));
 }
 app.speaker.addEventListener('voices', refreshVoices);
@@ -175,10 +175,14 @@ $('btn-voice-test').addEventListener('click', () => {
   app.speaker.say('Knight, G 1 to F 3. Check.');
 });
 $('btn-start-camera').addEventListener('click', () => startSetup('camera', null));
+// The simulator is for development: offered only with ?simulator in the
+// address.
+const SIMULATOR = new URLSearchParams(location.search).has('simulator');
+$('btn-start-sim').hidden = !SIMULATOR;
 $('btn-start-sim').addEventListener('click', () => startSetup('simulator', null));
 $('btn-resume').addEventListener('click', () => {
   const saved = currentGame.load();
-  if (saved) startSetup(saved.source || 'camera', saved);
+  if (saved) startSetup(saved.source === 'simulator' && SIMULATOR ? 'simulator' : 'camera', saved);
 });
 
 function renderGamesList() {

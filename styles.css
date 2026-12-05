@@ -128,7 +128,7 @@ body.mode-person .vs-computer { display: none; }
 .segmented button[aria-checked="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
 
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.actions button, .banner button, .dialog button {
+.actions button, .banner button, .dialog button, .voice-field button {
   padding: 11px 16px;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -215,7 +215,17 @@ button.link {
 }
 .field-inline input[type="range"] { width: 140px; }
 .voice-field { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.voice-field select { max-width: 220px; }
+.voice-field select {
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  max-width: 220px;
+}
+.settings-group { margin-top: 12px; }
+.settings-group + .settings-group { border-top: 1px solid var(--border); padding-top: 12px; }
+.settings-group h3 { font-size: 15px; margin: 0 0 8px; }
 
 /* ----------------------------------------------------------------- game */
 .game-layout { display: grid; gap: 12px; }
