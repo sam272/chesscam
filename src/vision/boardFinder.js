@@ -344,13 +344,17 @@ function placements(values) {
 /**
  * Find the board's playing-area corners in a frame.
  *   occupied(corners) -> 64 booleans per grid cell, or null: what we expect to
- *   see for a given corner placement (mid-game recalibration). Without it the
- *   starting position is expected.
+ *   see for a given corner placement, when the position and rotation are
+ *   known.
+ *   position(rotation) -> { occupied, white }, or null: the position, when
+ *   it's known but which way round the board is isn't (resuming a game); the
+ *   result then says which rotation fits (see matchPosition).
+ *   Without either, the starting position is expected.
  * Returns null, or { corners (TL, TR, BR, BL), score, contrast, separation,
- * looksLikeStart, gridPoints, coverage }. coverage = how many of the 7 inner
+ * looksLikeStart, rotation, gridPoints, coverage }. coverage = how many of the 7 inner
  * grid lines in each direction were actually seen (the rest is extrapolated).
  */
-export function findBoard(imageData, { samplesPerSide = 10, inset = 0.16, occupied = null, expectStart = true } = {}) {
+export function findBoard(imageData, { samplesPerSide = 10, inset = 0.16, occupied = null, position = null, expectStart = true } = {}) {
   const points = findXCorners(imageData);
   const lattices = fitLattices(points);
   const W = imageData.width;
@@ -367,6 +371,7 @@ export function findBoard(imageData, { samplesPerSide = 10, inset = 0.16, occupi
         sampler.setCorners(corners, W, H);
         const fit = boardFitScore(sampler.sample(imageData), sampler.perCell, {
           occupied: occupied ? occupied(corners) : null,
+          position,
           expectStart,
         });
         if (!best || fit.score > best.score) best = { corners, ...fit, gridPoints: lat.count, lat, a, b };
@@ -427,7 +432,7 @@ export class BoardSearch {
 
   acceptable(res) {
     if (!res || res.gridPoints < 12 || res.coverage < 4) return false;
-    return this.options.occupied ? res.separation > 1.5 : !!res.looksLikeStart;
+    return this.options.occupied || this.options.position ? res.separation > 1.5 : !!res.looksLikeStart;
   }
 
   /** Returns { done: false } or { done: true, result (or null), sure }. */

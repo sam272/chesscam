@@ -108,6 +108,39 @@ test('finds the board mid-game when told what position to expect', () => {
   assert(err < 5, `corners off by ${err.toFixed(1)} px`);
 });
 
+// Resuming a saved game: the camera may be on another side of the board than
+// last time (or the saved setup is for another lens), so which way round the
+// board is has to come from the position itself.
+test('resuming: finds the board and which way round it is from the game position alone', () => {
+  const chess = new Chess();
+  for (const m of ['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6', 'Be2', 'e5', 'Nb3', 'Be7', 'O-O', 'O-O']) chess.move(m);
+  const position = (rotation) => {
+    const placement = placementFromFen(chess.fen());
+    const map = cellMapForRotation(rotation);
+    const occupied = new Array(64).fill(false);
+    const white = new Array(64).fill(false);
+    for (let i = 0; i < 64; i++) {
+      if (!placement[i]) continue;
+      occupied[map[i]] = true;
+      white[map[i]] = placement[i] === placement[i].toUpperCase();
+    }
+    return { occupied, white };
+  };
+  for (const azimuth of [70, 160, 250, 340]) {
+    const sim = new SimulatedBoard({ azimuth, elevation: 55, interactive: false });
+    sim.setPosition(chess.fen());
+    const search = new BoardSearch({ expectStart: false, position });
+    let step;
+    do step = search.step(sim.grab());
+    while (!step.done);
+    const res = step.result;
+    assert(res && res.separation > 1.5, `az${azimuth}: board not found`);
+    eq(res.rotation, sim.trueRotation(), `az${azimuth} rotation`);
+    const err = worstError(res.corners, sim.trueCorners());
+    assert(err < 5, `az${azimuth}: corners off by ${err.toFixed(1)} px`);
+  }
+});
+
 test('reports nothing when there is no board in view', () => {
   const c = document.createElement('canvas');
   c.width = 640;

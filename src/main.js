@@ -12,7 +12,7 @@ import { CameraSource } from './sources/camera.js';
 import { SimulatedBoard } from './sources/simulator.js';
 import { SquareSampler } from './vision/sampler.js';
 import { BoardTracker } from './vision/tracker.js';
-import { detectOrientation, boardFitScore } from './vision/orientation.js';
+import { detectOrientation, boardFitScore, matchPosition } from './vision/orientation.js';
 import { cellMapForRotation, cellsToSquares, isConvexQuad, minSideLength, orderCorners, spillMap } from './vision/geometry.js';
 import { moveKey, placementFromFen } from './vision/matcher.js';
 import { BoardSearch } from './vision/boardFinder.js';
@@ -279,14 +279,18 @@ function enterCalibration() {
   } else {
     app.rotation = saved?.rotation ?? 0;
   }
-  app.manualRotation = midGame;
+  // Which way round the board is gets worked out from the pieces: from the
+  // starting position, or mid-game from the game's position (the saved
+  // rotation can be stale: a different camera or lens, or the phone moved to
+  // another side of the board). Rotate overrides it.
+  app.manualRotation = false;
   applyCorners(corners);
   app.cornerNote = '';
   startAutoFind({ delay: 700 }); // let the camera's exposure settle first
   $('btn-cal-done').textContent = midGame ? 'Continue game' : 'Start game';
   $('cal-board').hidden = !midGame;
   if (midGame) {
-    const fen = app.recalibrating ? app.game.chess.fen() : fenOf(app.resuming.pgn);
+    const fen = midGameFen();
     const color = app.recalibrating ? app.game.playerColor : app.resuming.playerColor;
     calBoard.setOrientation(color);
     calBoard.render({ fen });
@@ -400,6 +404,26 @@ viewport.onCornersChanged = (corners) => {
   if (!app.resuming && !app.recalibrating) app.manualRotation = false;
 };
 
+/** The position the board should show while calibrating, or null for a new game. */
+function midGameFen() {
+  if (app.recalibrating) return app.game.chess.fen();
+  return app.resuming ? fenOf(app.resuming.pgn) : null;
+}
+
+/** Which grid cells hold a piece, and which hold a white one, for a rotation. */
+function positionCells(fen, rotation) {
+  const placement = placementFromFen(fen);
+  const map = cellMapForRotation(rotation);
+  const occupied = new Array(64).fill(false);
+  const white = new Array(64).fill(false);
+  for (let i = 0; i < 64; i++) {
+    if (!placement[i]) continue;
+    occupied[map[i]] = true;
+    white[map[i]] = placement[i] === placement[i].toUpperCase();
+  }
+  return { occupied, white };
+}
+
 /** Pieces we expect on each grid cell mid-game (for scoring board candidates). */
 function occupiedCells(fen, rotation) {
   const placement = placementFromFen(fen);
@@ -414,14 +438,15 @@ function occupiedCells(fen, rotation) {
  * consecutive frames (see BoardSearch), one per processed frame.
  */
 function startAutoFind({ manual = false, delay = 0 } = {}) {
-  const midGame = !!app.resuming || app.recalibrating;
-  const fen = midGame ? (app.recalibrating ? app.game.chess.fen() : fenOf(app.resuming.pgn)) : null;
+  const fen = midGameFen();
   const search = new BoardSearch({
     samplesPerSide: VISION.samplesPerSide,
     inset: VISION.sampleInset,
-    expectStart: !midGame,
-    // Mid-game we know the position and which way round the board is.
-    occupied: midGame ? () => occupiedCells(fen, app.rotation) : null,
+    expectStart: !fen,
+    // Mid-game we know the position: try it every way round, unless the
+    // player has said which way round the board is.
+    occupied: fen && app.manualRotation ? () => occupiedCells(fen, app.rotation) : null,
+    position: fen && !app.manualRotation ? (rotation) => positionCells(fen, rotation) : null,
   });
   app.autoFind = { manual, at: performance.now() + delay, search };
   setCalStatus('Looking for the board…');
@@ -439,13 +464,16 @@ function finishAutoFind(res, sure) {
   const midGame = !!app.resuming || app.recalibrating;
   if (!res) {
     setCalStatus(
-      manual
-        ? "Couldn't find the board. Make sure all of it is in view and evenly lit, or drag the four markers onto its corners."
-        : "Couldn't find the board automatically. Drag the four markers onto the corners of the 8×8 squares, or tap Find board to try again.",
+      midGame
+        ? "Couldn't find the board. Make sure all of it is in view and the pieces match the board below, then tap Find board, or drag the four markers onto the corners of the 8×8 squares."
+        : manual
+          ? "Couldn't find the board. Make sure all of it is in view and evenly lit, or drag the four markers onto its corners."
+          : "Couldn't find the board automatically. Drag the four markers onto the corners of the 8×8 squares, or tap Find board to try again.",
       'warn',
     );
     return;
   }
+  if (res.rotation !== null && res.rotation !== undefined && !app.manualRotation) app.rotation = res.rotation;
   applyCorners(res.corners);
   if (!midGame) app.manualRotation = false;
   app.cornerNote = sure ? '' : ' Not completely sure about the board: check the grid lines up with the squares.';
@@ -477,6 +505,24 @@ function calibrationTick(features) {
   const now = performance.now();
   if (now - app.lastOrientAt < 500 || !app.tracker.isQuiet) return;
   app.lastOrientAt = now;
+  const fen = midGameFen();
+  if (fen) {
+    const m = matchPosition(features, app.sampler.perCell, (rotation) => positionCells(fen, rotation));
+    app.rotation = m.rotation;
+    viewport.rotation = m.rotation;
+    if (m.separation > 1.5) {
+      setCalStatus(
+        `Game position found. White is ${SIDE_NAME[m.rotation]} (white line). Use Rotate if that's wrong.${app.cornerNote}`,
+        app.cornerNote ? 'warn' : 'ok',
+      );
+    } else {
+      setCalStatus(
+        "Can't see the game's position yet. Check the markers are on the board's corners and the pieces match the board below.",
+        'warn',
+      );
+    }
+    return;
+  }
   const o = detectOrientation(features, app.sampler.perCell);
   app.rotation = o.rotation;
   viewport.rotation = o.rotation;

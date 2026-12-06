@@ -106,16 +106,51 @@ export function detectOrientation(features, perCell, stats = cellStats(features,
 }
 
 /**
+ * Which way round the board is when the position on it is known (resuming or
+ * re-finding the board mid-game). cellsFor(rotation) gives { occupied, white }
+ * (64 booleans per grid cell each) for that rotation. Every rotation is tried:
+ * the occupied squares should stand out from the empty ones, and among
+ * rotations that fit about as well (a position can look much the same turned
+ * round), White's pieces should be the lighter ones.
+ * Returns { rotation, separation }.
+ */
+export function matchPosition(features, perCell, cellsFor, stats = cellStats(features, perCell)) {
+  const tried = [0, 1, 2, 3].map((rotation) => {
+    const { occupied, white } = cellsFor(rotation);
+    const { separation, lumaDelta } = occupancySeparation(stats, (c) => occupied[c]);
+    let w = 0, nw = 0, b = 0, nb = 0;
+    for (let c = 0; c < 64; c++) {
+      if (!occupied[c]) continue;
+      if (white[c]) {
+        w += lumaDelta[c];
+        nw++;
+      } else {
+        b += lumaDelta[c];
+        nb++;
+      }
+    }
+    return { rotation, separation, lighter: nw && nb ? w / nw - b / nb : 0 };
+  });
+  const top = Math.max(...tried.map((t) => t.separation));
+  const best = tried.filter((t) => t.separation > top - 0.75).reduce((a, t) => (t.lighter > a.lighter ? t : a));
+  return { rotation: best.rotation, separation: best.separation };
+}
+
+/**
  * How much a sampled 8x8 grid looks like a real board, for choosing between
  * candidate board positions. Combines the light/dark checker contrast (a grid
  * shifted onto the board's frame loses it) with how well the occupied squares
  * match what we expect:
  *   occupied: 64 booleans per grid cell, when the position and rotation are
- *             known (recalibrating mid-game); otherwise
+ *             known; or
+ *   position: rotation -> { occupied, white }, when only the position is
+ *             known (resuming or re-finding the board mid-game: see
+ *             matchPosition); otherwise
  *   expectStart: score against the starting position in any rotation.
- * Returns { score, contrast, separation, looksLikeStart }.
+ * Returns { score, contrast, separation, looksLikeStart, rotation } (rotation
+ * only with position).
  */
-export function boardFitScore(features, perCell, { occupied = null, expectStart = true } = {}) {
+export function boardFitScore(features, perCell, { occupied = null, position = null, expectStart = true } = {}) {
   const stats = cellStats(features, perCell);
   // Checker contrast, weighted towards plain (probably empty) squares.
   let num = 0, den = 0;
@@ -127,12 +162,15 @@ export function boardFitScore(features, perCell, { occupied = null, expectStart 
   const contrast = Math.abs(num / den);
   let separation = 0;
   let looksLikeStart = null;
+  let rotation = null;
   if (occupied) {
     separation = occupancySeparation(stats, (c) => occupied[c]).separation;
+  } else if (position) {
+    ({ separation, rotation } = matchPosition(features, perCell, position, stats));
   } else if (expectStart) {
     const o = detectOrientation(features, perCell, stats);
     separation = o.separation;
     looksLikeStart = o.looksLikeStart;
   }
-  return { score: contrast / 10 + separation, contrast, separation, looksLikeStart };
+  return { score: contrast / 10 + separation, contrast, separation, looksLikeStart, rotation };
 }
