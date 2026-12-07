@@ -50,9 +50,12 @@ the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
    tap on **Confirm result**; putting the kings back cancels it. Checkmate,
    stalemate and the other draw rules end the game by themselves. (The
    **End game** / **Resign** button does the same from the screen.)
-7. Finished games are saved on the phone and can be copied, shared or
-   downloaded as `.pgn`. To play again on the same setup, just put the
-   pieces back in the starting position: a new game starts by itself.
+7. Finished games are saved on the phone and can be copied, shared,
+   downloaded as `.pgn`, or opened on Lichess's analysis board with
+   **Analyse on Lichess** (nothing is uploaded or saved; signed-in Lichess
+   players can keep it with **Menu → Study**). To play again on the same
+   setup, just put the pieces back in the starting position: a new game
+   starts by itself.
 
 If the app can't tell which move was played, it offers the likely options
 to tap; **None of these** lets you tap the move in on the on-screen board.

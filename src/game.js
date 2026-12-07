@@ -663,3 +663,19 @@ export function readOutOfTurn(fen, { change, maxChange, changedCount, spill = nu
   if (d.best.cost + MATCH.outOfTurnMargin > inTurnCost) return null;
   return d.best.options[0][0];
 }
+
+/**
+ * A link that opens a game on Lichess's analysis board, with its engine
+ * running in the player's browser. Nothing is uploaded or saved (signed-in
+ * players can keep it with Menu > Study). Lichess reads a URL-encoded PGN
+ * after /analysis/pgn/; a very long game falls back to its moves alone
+ * (e4_e5_Nf3), Lichess's shorter form, to keep the address a sensible length.
+ */
+export const LICHESS_ANALYSIS = 'https://lichess.org/analysis/pgn/';
+export function lichessAnalysisUrl(pgn, { maxLength = 6000 } = {}) {
+  const full = LICHESS_ANALYSIS + encodeURIComponent(pgn.trim());
+  if (full.length <= maxLength) return full;
+  const chess = new Chess();
+  chess.loadPgn(pgn);
+  return LICHESS_ANALYSIS + chess.history().map(encodeURIComponent).join('_');
+}

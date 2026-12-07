@@ -5,7 +5,7 @@ import { Chess } from '../vendor/chessjs/chess.js';
 import { APP_NAME, VISION, MATCH, MODEL, SHARING } from './config.js';
 import { Engine, LEVELS } from './engine.js';
 import { Speaker, voiceLabel, inVoiceLang } from './speech.js';
-import { Game } from './game.js';
+import { Game, lichessAnalysisUrl } from './game.js';
 import { TuningRecorder } from './tuning.js';
 import { settings as settingsStore, calibration as calStore, currentGame, gameArchive } from './storage.js';
 import { CameraSource } from './sources/camera.js';
@@ -1304,6 +1304,11 @@ $('btn-pgn-download').addEventListener('click', () => {
   a.download = `${APP_NAME.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.pgn`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+
+// Opens in a new tab (Safari, from the home-screen app): the game here stays as it is.
+$('btn-pgn-lichess').addEventListener('click', () => {
+  window.open(lichessAnalysisUrl(pgnShown.pgn), '_blank', 'noopener');
 });
 
 $('btn-pgn-delete').addEventListener('click', () => {

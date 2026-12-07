@@ -1,7 +1,8 @@
 // Game flow with a scripted "engine" and a silent speaker.
 
 import { test, assert, eq } from './harness.js';
-import { Game } from '../src/game.js';
+import { Game, lichessAnalysisUrl, LICHESS_ANALYSIS } from '../src/game.js';
+import { Chess } from '../vendor/chessjs/chess.js';
 import { SQUARES } from '../src/vision/geometry.js';
 import { currentGame } from '../src/storage.js';
 import { placementFromFen } from '../src/vision/matcher.js';
@@ -352,4 +353,17 @@ test('with the classifier: after a capture out of turn, the player is told what 
   eq(said.at(-1), 'Thanks, that matches. Black to move.');
   eq(game.chess.history(), []);
   game.resign();
+});
+
+test('Analyse on Lichess: the link carries the whole game, or just its moves when very long', () => {
+  const c = new Chess();
+  c.setHeader('White', 'Sam & Alex');
+  for (const m of ['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6', 'Qxf7#']) c.move(m);
+  const pgn = c.pgn();
+  const url = lichessAnalysisUrl(pgn);
+  assert(url.startsWith(LICHESS_ANALYSIS), url);
+  eq(decodeURIComponent(url.slice(LICHESS_ANALYSIS.length)), pgn.trim(), 'whole PGN');
+  assert(!/[\s"#&?]/.test(url.slice(LICHESS_ANALYSIS.length)), 'nothing unescaped in the path');
+  const short = lichessAnalysisUrl(pgn, { maxLength: 80 });
+  eq(decodeURIComponent(short.slice(LICHESS_ANALYSIS.length)), 'e4_e5_Qh5_Nc6_Bc4_Nf6_Qxf7#', 'moves only');
 });
