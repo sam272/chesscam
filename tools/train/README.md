@@ -10,7 +10,9 @@ share (see *Sharing photos* in the main README).
 2. Set up Python once: `python3 -m venv .venv && .venv/bin/pip install -r tools/train/requirements.txt`
 3. `.venv/bin/python tools/train/train.py`: for each session (an hour of
    play), trains on the others and tests on it; then trains on everything
-   and writes `models/squares.onnx`. About 10 minutes on an Apple-silicon Mac.
+   and writes `models/squares.onnx`. Each model takes about 15 minutes on an
+   Apple-silicon Mac, so with 14 sessions the whole run takes a few hours.
+   `--final` trains only the model that ships.
 4. `.venv/bin/python tools/train/score.py`: how those held-out models would
    have read each real move (right / wrong / would ask), with the same rules
    as `src/vision/boardFit.js`.
@@ -26,7 +28,9 @@ share (see *Sharing photos* in the main README).
   it, so a player's games are held out together.
 - When a photo shows something else (an undo the board didn't follow, an
   illegal move, a photo taken mid-move or a moment late), say so in
-  `labels.json` `fixes`.
+  `labels.json` `fixes`. Photos that don't show the board the label says
+  (the phone pointed elsewhere, a game started without resetting the
+  pieces) get `skip`.
   `score.py` and a look at the squares the model disagrees with are the
   quickest way to find these: in the first two games, every disagreement
   above 90% sure turned out to be a labelling mistake.

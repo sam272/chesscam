@@ -137,6 +137,8 @@ def load_cases(root=DATA):
         cid = meta['id']
         board = chess.Board(meta['fen'])
         fix = lookup(LABELS['fixes'], cid) or {}
+        if fix.get('skip'):
+            continue
         before = raw(board, fix.get('pre', []))
         after, move = None, None
         if 'post' in fix:

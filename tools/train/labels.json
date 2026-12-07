@@ -1,5 +1,5 @@
 {
-  "_about": "What really happened in tuning cases, read off the photos. truth: the move made (uci), keyed by the start of the case id. fixes: pre = raw piece moves from the app's position to the real board in the before photo; post = raw piece moves seen in the after photo (for illegal moves; \"-d4\" = the piece on d4 was taken off; [] = nothing moved); move = the real move for scoring; no_after = the after photo doesn't show the move (taken mid-move or too early); no_before = the before photo already shows the move (taken late).",
+  "_about": "What really happened in tuning cases, read off the photos. truth: the move made (uci), keyed by the start of the case id. fixes: pre = raw piece moves from the app's position to the real board in the before photo; post = raw piece moves seen in the after photo (for illegal moves; \"-d4\" = the piece on d4 was taken off; [] = nothing moved); move = the real move for scoring; no_after = the after photo doesn't show the move (taken mid-move or too early); no_before = the before photo already shows the move (taken late); skip = the photos don't show the board the label says (no board in view, or a game started without resetting the pieces): both are left out.",
   "truth": {
     "2026-11-30T06-40-28": "b7b6", "2026-11-30T06-41-40": "d7d5", "2026-11-30T06-41-57": "b1c3",
     "2026-11-30T06-42-08": "b2b3", "2026-11-30T06-43-38": "g8f6", "2026-11-30T06-44-15": "f7f5",
@@ -46,6 +46,20 @@
     "2026-12-05T05-30-19": {"post": ["b4d3"]},
     "2026-12-05T05-31-17": {"post": ["g1f3"]},
     "2026-12-05T05-33-09": {"post": ["c7e7"]}, "2026-12-05T05-33-27": {"post": ["c7e7"]},
-    "2026-12-05T05-34-03": {"no_before": true}
+    "2026-12-05T05-34-03": {"no_before": true},
+    "2026-12-05T23-42-40": {"skip": true, "why": "phone pointed at the dinner table"},
+    "2026-12-05T23-42-42": {"skip": true, "why": "phone pointed at the dinner table"},
+    "2026-12-05T23-45-28": {"skip": true, "why": "phone pointed at the dinner table"},
+    "2026-12-06T00-41-19": {"skip": true, "why": "new game started on game 1's pieces, not the starting position"},
+    "2026-12-06T00-42-58": {"skip": true, "why": "new game started on game 1's pieces, not the starting position"},
+    "2026-12-06T12-47-18": {"no_before": true},
+    "2026-12-06T12-51-09": {"pre": ["b1e4"], "why": "Nxe4 was recorded as Nb1"},
+    "2026-12-06T12-51-15": {"pre": ["b1e4"]}, "2026-12-06T12-51-20": {"pre": ["b1e4"]},
+    "2026-12-06T13-00-27": {"pre": ["a1b1"], "why": "Rb1 undone in the app, the rook stayed on b1"},
+    "2026-12-06T13-00-36": {"pre": ["a1b1"]},
+    "2026-12-06T13-11-04": {"post": ["d6a3", "c3a3"], "why": "both queen captures made before entering either"},
+    "2026-12-06T13-11-09": {"no_before": true},
+    "2026-12-06T18-45-37": {"pre": ["a4d1", "f2f3"], "post": [], "why": "f3 undone in the app, the pawn stayed on f3"},
+    "2026-12-06T18-45-43": {"pre": ["f2f3"]}
   }
 }

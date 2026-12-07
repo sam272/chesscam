@@ -99,13 +99,14 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--epochs', type=int, default=14)
     ap.add_argument('--check', action='store_true', help='held-out test only, no export')
+    ap.add_argument('--final', action='store_true', help='final model only, no held-out test')
     ap.add_argument('--out', default=os.path.join(REPO, 'models', 'squares.onnx'))
     args = ap.parse_args()
 
     cases = load_cases()
     sessions = sorted({c['session'] for c in cases})
     preds = {}
-    for held in sessions:
+    for held in [] if args.final else sessions:
         tr = [c for c in cases if c['session'] != held]
         te = [c for c in cases if c['session'] == held]
         X, y = stack(tr)
@@ -119,7 +120,8 @@ if __name__ == '__main__':
                 preds[(c['id'], which)] = p
                 right += int((p.argmax(1) == lab).sum()); n += 64
         print(f'  {held}: {right}/{n} squares right ({right / max(n, 1):.4f}), {time.time() - t:.0f}s', flush=True)
-    pickle.dump(preds, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'heldout.pkl'), 'wb'))
+    if preds:
+        pickle.dump(preds, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'heldout.pkl'), 'wb'))
     if not args.check:
         X, y = stack(cases)
         print(f'final model: training on {len(X)} squares', flush=True)
