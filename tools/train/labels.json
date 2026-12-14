@@ -1,5 +1,5 @@
 {
-  "_about": "What really happened in tuning cases, read off the photos. truth: the move made (uci), keyed by the start of the case id. fixes: pre = raw piece moves from the app's position to the real board in the before photo; post = raw piece moves seen in the after photo (for illegal moves; \"-d4\" = the piece on d4 was taken off; [] = nothing moved); move = the real move for scoring; no_after = the after photo doesn't show the move (taken mid-move or too early); no_before = the before photo already shows the move (taken late); skip = the photos don't show the board the label says (no board in view, or a game started without resetting the pieces): both are left out.",
+  "_about": "What really happened in tuning cases, read off the photos. truth: the move made (uci), keyed by the start of the case id. fixes: pre = raw piece moves from the app's position to the real board in the before photo; post = raw piece moves seen in the after photo (for illegal moves; \"-d4\" = the piece on d4 was taken off; [] = nothing moved); move = the real move for scoring; no_after = the after photo doesn't show the move (taken mid-move or too early); no_before = the before photo already shows the move (taken late); skip = the photos don't show the board the label says (no board in view, a hand or arm over squares, or a game started without resetting the pieces): both are left out.",
   "truth": {
     "2026-11-30T06-40-28": "b7b6", "2026-11-30T06-41-40": "d7d5", "2026-11-30T06-41-57": "b1c3",
     "2026-11-30T06-42-08": "b2b3", "2026-11-30T06-43-38": "g8f6", "2026-11-30T06-44-15": "f7f5",
@@ -60,6 +60,26 @@
     "2026-12-06T13-11-04": {"post": ["d6a3", "c3a3"], "why": "both queen captures made before entering either"},
     "2026-12-06T13-11-09": {"no_before": true},
     "2026-12-06T18-45-37": {"pre": ["a4d1", "f2f3"], "post": [], "why": "f3 undone in the app, the pawn stayed on f3"},
-    "2026-12-06T18-45-43": {"pre": ["f2f3"]}
+    "2026-12-06T18-45-43": {"pre": ["f2f3"]},
+    "2026-12-11T04-20-08": {"skip": true, "why": "a hand over h1-g2"},
+    "2026-12-11T04-20-20": {"skip": true, "why": "a hand over h1-g2"},
+    "2026-12-11T04-20-24": {"pre": ["h1g2", "h2h3"], "post": [], "why": "Bg2 and h3 played on the board ahead of the app; Ra2 entered, the rook stayed on a1"},
+    "2026-12-11T04-20-28": {"pre": ["a2a1", "h1g2", "h2h3"], "post": []},
+    "2026-12-11T04-20-41": {"pre": ["a2a1", "h1g2"], "post": [], "why": "...h4 entered before it was played"},
+    "2026-12-11T04-20-48": {"pre": ["a2a1", "h1g2", "h4h5"]},
+    "2026-12-11T04-21-02": {"pre": ["a2a1", "h1g2", "h4h5"], "post": ["h5h4", "g3h4"]},
+    "2026-12-11T04-28-59": {"skip": true, "why": "a hand over the first two ranks"},
+    "2026-12-11T04-30-15": {"pre": ["d4e5"], "why": "photo a moment late: dxe5 already played"},
+    "2026-12-11T04-30-51": {"post": ["g1f3"], "why": "takeback: the photo shows Nf3 with the queen still on c4; Qe4 was entered later"},
+    "2026-12-11T04-31-54-191": {"post": [], "why": "...Be6 entered before it was played"},
+    "2026-12-11T04-34-25": {"pre": ["b1c3", "-d5"], "why": "a white knight on c3 and the d5 knight off the board; put right by 04:34:31"},
+    "2026-12-11T04-36-46": {"skip": true, "why": "a hand over b1-c1"},
+    "2026-12-11T04-36-52": {"no_before": true, "why": "a hand over b1-c1"},
+    "2026-12-11T04-37-54": {"pre": ["e8f7"], "why": "photo late: ...Kxf7 already played"},
+    "2026-12-11T04-38-26": {"post": [], "why": "Kc2 entered before it was played"},
+    "2026-12-11T04-38-41": {"pre": ["a5c3", "c2c3"], "why": "photo late: ...Bxc3+ Kxc3 already played"},
+    "2026-12-11T04-40-21": {"skip": true, "why": "a hand on a5"},
+    "2026-12-11T04-41-02": {"skip": true, "why": "an arm across the board"},
+    "2026-12-11T04-41-07": {"skip": true, "why": "an arm across the board"}
   }
 }
