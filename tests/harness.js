@@ -1,4 +1,5 @@
-// A tiny in-browser test runner. Open tests/index.html to run everything.
+// A tiny in-browser test runner. Open tests/index.html to run everything,
+// or tests/index.html?only=forearm for just the tests whose names contain it.
 
 const tests = [];
 
@@ -23,7 +24,8 @@ export function near(actual, expected, tol, msg = '') {
 export async function run(out) {
   let passed = 0;
   const failures = [];
-  for (const t of tests) {
+  const only = new URLSearchParams(location.search).get('only');
+  for (const t of only ? tests.filter((t) => t.name.includes(only)) : tests) {
     const li = document.createElement('li');
     try {
       await t.fn();

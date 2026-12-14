@@ -2,7 +2,7 @@
 
 import { cellMeans } from './sampler.js';
 
-function median(values) {
+export function median(values) {
   const a = Float32Array.from(values).sort();
   const m = a.length >> 1;
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
@@ -139,16 +139,29 @@ export function normalizeScores(scores) {
 
 /**
  * Turn normalised scores into a 0..1 "this square changed" value, relative to
- * this frame's camera noise (see VISION in config.js).
- * Returns { change, noise, lo, hi }.
+ * this frame's camera noise (see VISION in config.js), but no more than `cap`
+ * (see noiseCap).
+ * Returns { change, noise, measured, lo, hi }: noise is what was used,
+ * measured what this frame alone said.
  */
-export function changeProbabilities(z, max, cfg) {
+export function changeProbabilities(z, max, cfg, cap = Infinity) {
   const sorted = Float32Array.from(z).sort();
-  const noise = Math.max(cfg.noiseFloor, sorted[Math.floor((sorted.length - 1) * 0.8)]);
+  const measured = Math.max(cfg.noiseFloor, sorted[Math.floor((sorted.length - 1) * 0.8)]);
+  const noise = Math.min(measured, cap);
   const lo = Math.max(cfg.loMin, cfg.loNoiseFactor * noise);
   const hi = Math.max(lo * cfg.hiOverLo, Math.min(cfg.hiMax, cfg.hiFraction * max));
   const span = Math.log(hi / lo);
   const change = new Float32Array(z.length);
   for (let i = 0; i < z.length; i++) change[i] = z[i] <= lo ? 0 : Math.min(1, Math.log(z[i] / lo) / span);
-  return { change, noise, lo, hi };
+  return { change, noise, measured, lo, hi };
+}
+
+/**
+ * The most noise a look may be judged against, given the camera's usual noise
+ * (null when not known yet: no limit). Far noisier than usual means something
+ * big is over the board, not that the camera got noisier.
+ */
+export function noiseCap(usualNoise, cfg) {
+  if (usualNoise === null || usualNoise === undefined) return Infinity;
+  return Math.max(cfg.noiseCapMin, cfg.noiseCapFactor * usualNoise);
 }

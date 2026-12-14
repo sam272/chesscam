@@ -24,6 +24,7 @@ export const VISION = {
   // the camera's own noise on this frame (the 80th-percentile score, since
   // most squares don't change in a move), so a faint but real change, like a
   // light piece leaving a light square, still counts on a clean picture.
+  // (Up to a limit: see noiseCapFactor.)
   //   lo = max(loMin, loNoiseFactor * noise): at or below this, unchanged
   //   hi = between hiOverLo * lo and hiMax, following hiFraction * strongest
   //        change: at or above this, definitely changed
@@ -40,6 +41,23 @@ export const VISION = {
   // More than this many clearly-changed squares means a hand is still over
   // the board, or the camera/board was bumped.
   maxChangedSquares: 8,
+  // A forearm or sleeve across a dozen squares or more pushes the
+  // 80th-percentile score up, so it counted as camera noise: it hid itself
+  // and the move under it, and the board was judged with it there (2026-12-11:
+  // an arm across d1-e5 after dxe5, the hand on e4 read as a white piece).
+  // So a look is judged against at most noiseCapFactor times the camera's
+  // usual noise (the median of its last usualNoiseLooks looks, retries not
+  // counted, once there have been usualNoiseMinLooks), and never less than
+  // noiseCapMin. Then an arm shows up as lots of changed squares, and the
+  // camera waits for it to go. Replaying the real games so far, nearly every
+  // look this changes had an arm or hand in it, or the camera knocked. A
+  // lasting change (the light going down, the camera moved) becomes the
+  // usual noise after half a minute or so of looks (one every idleLookFrames
+  // while still).
+  noiseCapFactor: 3,
+  noiseCapMin: 6,
+  usualNoiseLooks: 15,
+  usualNoiseMinLooks: 3,
   // While the board stays still, look again after this many frames (about 4
   // seconds) even if nothing was seen moving: a move the camera somehow never
   // saw being made (...Bxb2+ in a game on 2026-12-05) is then read a few

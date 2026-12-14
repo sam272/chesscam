@@ -64,6 +64,9 @@ export function replayCase(meta, before, after, { otherSide = true } = {}) {
   const sampler = new SquareSampler({ samplesPerSide: VISION.samplesPerSide, inset: VISION.sampleInset });
   sampler.setCorners(a.corners, a.image.width, a.image.height);
   const tracker = new BoardTracker(VISION);
+  // The camera's usual noise at the time (recorded since 2026-12-13).
+  const usual = meta.detector?.usualNoise;
+  if (usual) tracker.noises = Array(VISION.usualNoiseMinLooks).fill(usual);
   tracker.setReference(sampler.sample(b.image));
   const detail = tracker.evaluate(sampler.sample(a.image));
   const rot = meta.rotation;

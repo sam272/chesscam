@@ -61,6 +61,7 @@ export class SimulatedBoard extends EventTarget {
     }
     this.exposure = 1;
     this.hand = null; // { x, y } board coords while a hand is over the board
+    this.armWidth = 1; // 2-3: a forearm in a sleeve, covering a dozen squares or more
     this.queue = []; // timed physical actions
     this.selected = null;
     this.setCamera(azimuth, elevation);
@@ -316,9 +317,9 @@ export class SimulatedBoard extends EventTarget {
     const r = (this.focal * 0.85) / depth;
     // Arm reaches in from the camera's side of the table.
     const [ax, ay] = this.project([x + this.fwd[0] * -6, y + this.fwd[1] * -6, 2.5]);
-    ctx.strokeStyle = '#c98f6b';
+    ctx.strokeStyle = this.armWidth > 1 ? '#3d4a5c' : '#c98f6b';
     ctx.lineCap = 'round';
-    ctx.lineWidth = r * 1.1;
+    ctx.lineWidth = r * 1.1 * this.armWidth;
     ctx.beginPath();
     ctx.moveTo(hx, hy);
     ctx.lineTo(ax, ay);

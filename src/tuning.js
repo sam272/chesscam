@@ -182,6 +182,8 @@ export class TuningRecorder extends EventTarget {
       detector: {
         attempt: d.attempt,
         noise: d.noise !== undefined ? round(d.noise) : undefined,
+        measuredNoise: d.measuredNoise !== undefined ? round(d.measuredNoise) : undefined,
+        usualNoise: d.usualNoise !== undefined && d.usualNoise !== null ? round(d.usualNoise) : undefined,
         maxChange: d.maxChange !== undefined ? round(d.maxChange) : undefined,
         changedCount: d.changedCount,
         change: bySquare(d.change, ctx.rotation),

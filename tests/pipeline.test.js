@@ -135,6 +135,56 @@ test('a hand passing over without moving anything changes nothing', () => {
   eq(d.status, 'none', `max=${settled.max.toFixed(1)}`);
 });
 
+// 2026-12-11: a player held their sleeved forearm still across a dozen
+// squares for a moment after dxe5. The arm counted as camera noise, so the
+// camera judged the board with it there (and here, nothing at all looked
+// changed: the arm and the move would have become the new reference).
+for (const [az, hand] of [[75, [3.5, 4.5]], [0, [4.5, 2.5]], [180, [3.5, 4.5]]]) {
+  test(`a forearm held still over the board isn't judged; the move is read once it's gone (camera ${az}°)`, () => {
+    const env = setup(az);
+    const rot = env.sim.trueRotation();
+    for (let i = 0; i < VISION.stableFrames + 1; i++) frame(env);
+    env.tracker.setReference(env.tracker.latest);
+    const looks = [];
+    env.tracker.addEventListener('settled', (e) => looks.push(e.detail));
+    // The board sits still for a while first: the camera learns its usual noise.
+    for (let i = 0; i < VISION.usualNoiseMinLooks * VISION.idleLookFrames + 1; i++) frame(env);
+    env.sim.place('e2', 'e4');
+    env.sim.armWidth = 2.5;
+    env.sim.hand = hand;
+    looks.length = 0;
+    for (let i = 0; i < VISION.stableFrames + 2; i++) frame(env);
+    assert(looks.length, 'should look with the arm still there');
+    const withArm = recognise(env, new Chess(), looks[0], rot);
+    eq(withArm.status, 'busy', `noise ${looks[0].noise.toFixed(1)}, changed ${looks[0].changedCount}, max ${looks[0].maxChange.toFixed(2)}`);
+    env.sim.hand = null;
+    looks.length = 0;
+    for (let i = 0; i < VISION.stableFrames + 12 && !looks.length; i++) frame(env);
+    assert(looks.length, 'should look again once the arm is gone');
+    const d = recognise(env, new Chess(), looks[0], rot);
+    eq(`${d.status} ${d.best?.key}`, 'confident e2e4');
+  });
+}
+
+test('something left over the board is waited on for a while, not forever', () => {
+  const env = setup(75);
+  const rot = env.sim.trueRotation();
+  for (let i = 0; i < VISION.stableFrames + 1; i++) frame(env);
+  env.tracker.setReference(env.tracker.latest);
+  const looks = [];
+  env.tracker.addEventListener('settled', (e) => looks.push(e.detail));
+  for (let i = 0; i < VISION.usualNoiseLooks * VISION.idleLookFrames + 1; i++) frame(env);
+  env.sim.armWidth = 2.5;
+  env.sim.hand = [3.5, 4.5];
+  looks.length = 0;
+  const status = (l) => recognise(env, new Chess(), l, rot).status;
+  for (let i = 0; i < 20 * VISION.idleLookFrames && (looks.length < 2 || status(looks.at(-1)) === 'busy'); i++) frame(env);
+  const statuses = looks.map(status);
+  // About half a minute of looks (one every idleLookFrames) before it's the new normal.
+  assert(statuses.length >= 6 && statuses.slice(0, -1).every((s) => s === 'busy'), statuses.join(' '));
+  assert(statuses.at(-1) !== 'busy', `still waiting after ${statuses.length} looks`);
+});
+
 test('two players: back-to-back moves are recognised from pixels', () => {
   const env = setup(80);
   const rot = env.sim.trueRotation();

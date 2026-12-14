@@ -7,6 +7,7 @@ import {
 import { buildCandidates, rankCandidates, decide, placementFromFen } from '../src/vision/matcher.js';
 import { describeMove, rankVoices } from '../src/speech.js';
 import { MATCH, VISION } from '../src/config.js';
+import { changeProbabilities, noiseCap } from '../src/vision/diff.js';
 
 // ------------------------------------------------------------------ geometry
 
@@ -134,6 +135,48 @@ test('nothing changed -> none', () => {
   const c = new Chess();
   const ranked = rankCandidates(buildCandidates(c.fen(), c.moves({ verbose: true })), changes({}), MATCH);
   eq(decide({ ranked, maxChange: 0.1, changedCount: 0 }, MATCH, VISION).status, 'none');
+});
+
+// ---------------------------------------------------------- change detection
+
+// A real look (2026-12-11, overhead camera): the player's sleeved forearm lay
+// across d1-e5 while they played dxe5. Measured against its own 80th
+// percentile, the arm counted as camera noise (47, when this camera's looks
+// were usually about 2), only d2 counted as changed, and the square
+// classifier then read the hand on e4 as a white piece: e4 was accepted.
+const ARM_LOOK = {
+  c1: 2.6, d1: 48.0, e1: 106.7, f1: 90.2, g1: 47.3, h1: 5.7, b2: 1.5, c2: 48.2, d2: 345.0, e2: 61.6,
+  f2: 53.3, g2: 7.2, h2: 6.1, c3: 302.5, d3: 53.7, e3: 308.7, f3: 23.2, g3: 9.1, h3: 0.3, c4: 34.4,
+  d4: 105.5, e4: 85.1, f4: 16.1, g4: 4.4, e5: 75.2, f5: 1.4, a6: 0.2, e7: 30.0, a8: 0.2, c8: 1.4,
+};
+
+function lookAt(scores, usualNoise) {
+  const z = Float32Array.from(SQUARES, (s) => scores[s] || 0);
+  const max = Math.max(...z);
+  const { change, noise } = changeProbabilities(z, max, VISION, noiseCap(usualNoise, VISION));
+  return { noise, maxChange: Math.max(...change), changedCount: change.filter((c) => c >= 0.5).length };
+}
+
+test('a forearm across the board is lots of changed squares, not camera noise', () => {
+  const before = lookAt(ARM_LOOK, null); // no usual noise known: as before
+  eq(before.changedCount, 1, 'only the strongest square without a usual noise to go by');
+  const look = lookAt(ARM_LOOK, 2);
+  assert(look.changedCount > VISION.maxChangedSquares, `changed ${look.changedCount}, noise ${look.noise}`);
+  const c = new Chess('rnbqkbnr/ppp2ppp/8/4p3/3P4/8/PPP2PPP/RNBQKBNR w KQkq - 0 3');
+  const ranked = rankCandidates(buildCandidates(c.fen(), c.moves({ verbose: true })), changes({}), MATCH);
+  eq(decide({ ranked, ...look }, MATCH, VISION).status, 'busy');
+});
+
+test("a noisy camera is judged against its own usual noise: one move is still one move", () => {
+  // Half the squares (those above the board's median) score 0-20 from
+  // camera noise alone, as on a dim evening; e4 is played.
+  const scores = {};
+  SQUARES.forEach((s, i) => { if (i % 2) scores[s] = ((i * 37) % 64) * (20 / 64); });
+  Object.assign(scores, { e2: 160, e4: 140 });
+  const plain = lookAt(scores, null);
+  const look = lookAt(scores, 10);
+  eq(look, plain, 'the usual noise changes nothing when this look is as noisy as usual');
+  eq(look.changedCount, 2);
 });
 
 // -------------------------------------------------------------------- speech

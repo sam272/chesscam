@@ -18,9 +18,14 @@
 // idleLookFrames anyway: a move it somehow never saw being made (no look
 // came after it) is then read a few seconds late instead of never.
 //
+// Each look also notes how noisy the camera was, so a look far noisier than
+// usual (an arm over the board) isn't judged against its own inflated noise
+// (see noiseCapFactor in config.js).
+//
 // Events (EventTarget):
 //   'settled'  detail: { scores, z, max, change, pillarChange, maxChange,
-//                        changedCount, noise, features, attempt, idle }
+//                        changedCount, noise, measuredNoise, usualNoise,
+//                        features, attempt, idle }
 //   (idle: a look taken only because the board had been still a while)
 //   (change: per cell 0..1 from the squares themselves; pillarChange: from
 //   the upright strips where pieces stand, see sampler.js)
@@ -28,7 +33,7 @@
 //   'frame'    detail: { motion, state, live }   (every processed frame)
 
 import { cellMeans, PILLAR } from './sampler.js';
-import { changeScores, normalizeScores, changeProbabilities, motionScore, pillarScores, channelGains } from './diff.js';
+import { changeScores, normalizeScores, changeProbabilities, noiseCap, median, motionScore, pillarScores, channelGains } from './diff.js';
 
 export class BoardTracker extends EventTarget {
   constructor(cfg) {
@@ -49,6 +54,7 @@ export class BoardTracker extends EventTarget {
     this.sinceLook = 0; // frames since the last look (or new reference)
     this.state = 'idle';
     this.computeLive = false;
+    this.noises = []; // measured noise of recent looks (not retries), newest last
   }
 
   /**
@@ -71,6 +77,12 @@ export class BoardTracker extends EventTarget {
     this.recent = [];
     this.quiet = 0;
     this.state = 'idle';
+    this.noises = []; // a different camera or view: its noise is learned again
+  }
+
+  /** The camera's usual noise lately (null until it has looked a few times). */
+  usualNoise() {
+    return this.noises.length < this.cfg.usualNoiseMinLooks ? null : median(this.noises);
   }
 
   /** Average of the frames since the board went still (or the latest frame). */
@@ -140,6 +152,12 @@ export class BoardTracker extends EventTarget {
     else if (this.reference && this.computeLive) live = this.evaluate(features, means);
 
     if (due || idle) {
+      // Retries come in quick succession; only the first look after
+      // movement, and looks while still, say what's usual.
+      if (idle || this.attempt === 0) {
+        this.noises.push(live.measuredNoise);
+        if (this.noises.length > this.cfg.usualNoiseLooks) this.noises.shift();
+      }
       this.dirty = false;
       this.movedSinceLook = false;
       this.sinceLook = 0;
@@ -153,7 +171,8 @@ export class BoardTracker extends EventTarget {
   evaluate(features, means = cellMeans(features, this.perCell)) {
     const scores = changeScores(this.reference, features, this.cfg.samplesPerSide, this.referenceMeans, means);
     const { z, max } = normalizeScores(scores);
-    const { change, noise } = changeProbabilities(z, max, this.cfg);
+    const usualNoise = this.usualNoise();
+    const { change, noise, measured } = changeProbabilities(z, max, this.cfg, noiseCap(usualNoise, this.cfg));
     let changedCount = 0;
     let maxChange = 0;
     for (let i = 0; i < 64; i++) {
@@ -167,6 +186,10 @@ export class BoardTracker extends EventTarget {
       const p = normalizeScores(pillarScores(this.reference, features, offset, PILLAR.cols, PILLAR.rows, gains));
       pillarChange = changeProbabilities(p.z, p.max, this.cfg).change;
     }
-    return { scores, z, max, change, pillarChange, maxChange, changedCount, noise, features: Float32Array.from(features) };
+    return {
+      scores, z, max, change, pillarChange, maxChange, changedCount,
+      noise, measuredNoise: measured, usualNoise,
+      features: Float32Array.from(features),
+    };
   }
 }
