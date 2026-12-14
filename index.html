@@ -41,8 +41,10 @@
           <div class="segmented" role="radiogroup" aria-labelledby="lbl-opponent">
             <button type="button" role="radio" data-opponent="computer">Computer</button>
             <button type="button" role="radio" data-opponent="person">Another person</button>
+            <button type="button" role="radio" data-opponent="online">Online</button>
           </div>
         </div>
+        <p id="or-own" class="muted small vs-online" hidden>Or start a game of your own:</p>
         <div class="field vs-computer">
           <span class="field-label" id="lbl-color">You play</span>
           <div class="segmented" role="radiogroup" aria-labelledby="lbl-color">
@@ -51,7 +53,7 @@
             <button type="button" role="radio" data-color="random">Random</button>
           </div>
         </div>
-        <div class="field vs-computer">
+        <div class="field vs-computer vs-engine">
           <label class="field-label" for="opt-level">Computer strength <output id="level-out"></output></label>
           <input id="opt-level" type="range" min="1" max="10" step="1">
         </div>
@@ -60,10 +62,21 @@
           <label><span class="field-label">Black</span><input id="opt-black-name" type="text" placeholder="Name (optional)" autocomplete="off" maxlength="40"></label>
         </div>
         <p class="muted small vs-person">The app watches the board, checks every move is legal, and records the game.</p>
+        <div class="field names vs-online">
+          <label><span class="field-label">Your name</span><input id="opt-my-name" type="text" placeholder="Optional, shown to your opponent" autocomplete="off" maxlength="40"></label>
+        </div>
+        <p class="muted small vs-online">Play someone at their own board, anywhere. You get a code to send them; your phone reads your moves and tells you theirs.</p>
         <label class="check"><input id="opt-announce-own" type="checkbox"> <span id="lbl-announce">Read my moves back to me</span></label>
         <div class="actions">
           <button id="btn-start-camera" class="primary" type="button">Set up the camera</button>
           <button id="btn-resume" type="button" hidden>Resume game</button>
+        </div>
+        <div class="join vs-online" id="join-section">
+          <label class="field-label" for="opt-join-code" id="join-label">Joining someone’s game?</label>
+          <div class="join-row">
+            <input id="opt-join-code" type="text" placeholder="Code, like QX7-K2M" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12">
+            <button id="btn-join" type="button">Join</button>
+          </div>
         </div>
         <!-- For development only: shown with ?simulator in the address. -->
         <button id="btn-start-sim" class="link" type="button" hidden>Try the simulator</button>
@@ -123,6 +136,10 @@
     <section id="screen-calibrate" class="screen" hidden>
       <div id="cal-view-slot" class="view-slot"></div>
       <div class="card">
+        <div id="cal-online" class="banner online-banner" hidden>
+          <span id="cal-online-text"></span>
+          <button id="btn-cal-online-share" type="button" hidden>Send the code</button>
+        </div>
         <p id="cal-instructions">Set up the pieces in the starting position.</p>
         <p id="cal-status" class="status-line" aria-live="polite"></p>
         <div id="camera-controls" class="camera-controls" hidden>
@@ -147,12 +164,21 @@
         </div>
         <div class="game-side">
           <div id="status" class="status" aria-live="polite">Your move</div>
+          <div id="online-banner" class="banner online-banner" hidden>
+            <span id="online-text"></span>
+            <button id="btn-online-share" type="button" hidden>Send the code</button>
+          </div>
+          <div id="offer-banner" class="banner offer-banner" hidden>
+            <span id="offer-text"></span>
+            <button id="btn-offer-yes" class="primary" type="button">Allow</button>
+            <button id="btn-offer-no" type="button">No</button>
+          </div>
           <div id="sync-banner" class="banner" hidden>
             <span>Set the pieces to match the board below.</span>
             <button id="btn-sync-done" class="primary" type="button">Board matches</button>
           </div>
           <div id="execute-banner" class="banner" hidden>
-            <span>Waiting for you to make the computer’s move…</span>
+            <span id="execute-text">Waiting for you to make the computer’s move…</span>
             <button id="btn-execute-done" type="button">I’ve made it</button>
           </div>
           <div id="check-banner" class="banner" hidden>
@@ -199,9 +225,11 @@
   <dialog id="dlg-end" class="dialog">
     <h2>End the game</h2>
     <div class="end-buttons">
-      <button type="button" data-end="w">White resigns</button>
-      <button type="button" data-end="b">Black resigns</button>
-      <button type="button" data-end="draw">Draw agreed</button>
+      <button type="button" data-end="w" class="end-person">White resigns</button>
+      <button type="button" data-end="b" class="end-person">Black resigns</button>
+      <button type="button" data-end="draw" class="end-person">Draw agreed</button>
+      <button type="button" data-end="resign" class="end-online">Resign</button>
+      <button type="button" data-end="offer-draw" class="end-online">Offer a draw</button>
       <button type="button" data-end="cancel" class="primary">Keep playing</button>
     </div>
   </dialog>

@@ -15,6 +15,9 @@
 //
 // Nothing about the sender is stored beyond what the app puts in case.json
 // (a random contributor ID, phone and browser type); not the IP address.
+//
+// It also hosts online games between two phones (room.js): /rooms/… below,
+// with one Durable Object per game (binding ROOMS).
 
 const MAX_BODY = 1_500_000; // bytes of JSON per case
 const MAX_PHOTO = 700_000; // base64 characters per photo (about 500 KB)
@@ -32,12 +35,24 @@ class Refusal extends Error {
   }
 }
 
-// Only the default export: Workers treats named exports as entrypoints.
+import { Room } from './room.js';
+
+// Workers treats named exports as entrypoints: only the Durable Object class.
 // (handle is there for the tests, with a stand-in for GitHub.)
+export { Room };
 export default {
   fetch: (request, env) => handle(request, env),
   handle,
 };
+
+const CODE = /^[A-HJ-NP-Z2-9]{6}$/;
+const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0 or 1
+const MAX_ROOM_BODY = 2000;
+
+/** A new game code, like QX7K2M. */
+function newCode() {
+  return [...crypto.getRandomValues(new Uint8Array(6))].map((b) => CODE_LETTERS[b % 32]).join('');
+}
 
 /** The Worker's request handler; `gh` is fetch, swappable for tests. */
 async function handle(request, env, gh = fetch) {
@@ -55,6 +70,17 @@ async function handle(request, env, gh = fetch) {
       headers: { ...cors, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' },
     });
   }
+  const path = request.url ? new URL(request.url).pathname : '/';
+  if (path.startsWith('/rooms')) {
+    if (!cors['Access-Control-Allow-Origin']) return reply(403, { error: 'origin not allowed' });
+    try {
+      return await rooms(request, env, path, cors, reply);
+    } catch (err) {
+      if (err instanceof Refusal) return reply(err.status, { error: err.message });
+      console.error(err);
+      return reply(502, { error: "The game server couldn't do that. Try again in a moment." });
+    }
+  }
   if (request.method !== 'POST') return reply(405, { error: 'POST a case' });
   if (!cors['Access-Control-Allow-Origin']) return reply(403, { error: 'origin not allowed' });
   if (!env.REPO || !env.GITHUB_TOKEN) return reply(500, { error: 'relay not set up' });
@@ -70,6 +96,60 @@ async function handle(request, env, gh = fetch) {
     if (err instanceof Refusal) return reply(err.status, { error: err.message });
     console.error(err);
     return reply(502, { error: 'could not store the case; try again later' });
+  }
+}
+
+/**
+ * Online games (room.js):
+ *   POST /rooms { color, name }             a new game; answers its code and the player's seat
+ *   POST /rooms/<code>/join { name, seat? }  take the other seat (or this phone's again)
+ *   GET  /rooms/<code>/live?seat=…           the game's WebSocket
+ */
+async function rooms(request, env, path, cors, reply) {
+  if (!env.ROOMS) return reply(501, { error: 'Online games are not set up on this relay.' });
+  const m = /^\/rooms(?:\/([^/]+)(?:\/(join|live))?)?\/?$/.exec(path);
+  if (!m) return reply(404, { error: 'no such thing' });
+  const [, code, op] = m;
+  const room = (c) => env.ROOMS.get(env.ROOMS.idFromName(c));
+  const relay = (res) => new Response(res.body, { status: res.status, headers: { 'Content-Type': 'application/json', ...cors } });
+
+  if (!code) {
+    if (request.method !== 'POST') return reply(405, { error: 'POST to start a game' });
+    await limit(request, env);
+    const body = await readSmallJson(request);
+    for (let tries = 0; tries < 5; tries++) {
+      const c = newCode();
+      const res = await room(c).fetch('https://room/create', {
+        method: 'POST',
+        body: JSON.stringify({ code: c, color: body.color, name: body.name }),
+      });
+      if (res.status !== 409) return relay(res);
+    }
+    return reply(503, { error: 'Could not find a free game code. Try again.' });
+  }
+  if (!CODE.test(code)) return reply(404, { error: "There's no game with that code. Check it, or ask for a new one." });
+  if (op === 'join') {
+    if (request.method !== 'POST') return reply(405, { error: 'POST to join' });
+    await limit(request, env);
+    const body = await readSmallJson(request);
+    return relay(await room(code).fetch('https://room/join', { method: 'POST', body: JSON.stringify({ name: body.name, seat: body.seat }) }));
+  }
+  if (op === 'live') {
+    if (request.headers.get('Upgrade') !== 'websocket') return reply(426, { error: 'expected a WebSocket' });
+    const seat = new URL(request.url).searchParams.get('seat') || '';
+    return room(code).fetch(new Request(`https://room/live?seat=${encodeURIComponent(seat)}`, request));
+  }
+  return reply(404, { error: 'no such thing' });
+}
+
+async function readSmallJson(request) {
+  const text = await request.text();
+  if (text.length > MAX_ROOM_BODY) throw new Refusal(413, 'too big');
+  try {
+    const body = JSON.parse(text || '{}');
+    return body && typeof body === 'object' ? body : {};
+  } catch {
+    throw new Refusal(400, 'not JSON');
   }
 }
 

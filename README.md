@@ -1,12 +1,15 @@
 # KnightVision
 
-Play on a real chessboard, against the computer or another person. A phone
-on a small tripod watches the board, works out each move, announces the
-computer's replies out loud, and records the game as PGN.
+Play on a real chessboard: against the computer, another person at the
+same board, or someone online at their own board. A phone on a small tripod
+watches the board, works out each move, announces the computer's (or the
+online opponent's) replies out loud, and records the game as PGN.
 
-It is a web app (no app store, no server). It runs entirely in the phone's
-browser: camera, move detection, the Stockfish engine and speech all run on
-the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
+It is a web app (no app store). It runs in the phone's browser: camera,
+move detection, the Stockfish engine and speech all run on the device. It's
+hosted for free on GitHub Pages. Only two things go over the internet, and
+only when you use them: online games (the moves, through a small relay) and
+shared board photos.
 
 (Previously called ChessCam; saved games and settings carry over.)
 
@@ -24,8 +27,9 @@ the device, and nothing is uploaded. It's hosted for free on GitHub Pages.
    for; it copes down to about 25° from the side. Low views from a corner
    (around 35°) are the weakest: the board can occasionally be misplaced, so
    check the grid lines up.
-3. Choose an opponent: the **Computer** (pick your colour and its strength)
-   or **Another person** (optional names for the game record).
+3. Choose an opponent: the **Computer** (pick your colour and its strength),
+   **Another person** at the same board (optional names for the game record),
+   or **Online** (see [Online games](#online-games)).
 4. Set up the pieces and tap **Set up the camera**. The app finds the
    board by itself and works out which side White is on. If the grid
    doesn't line up, tap **Find board** again or drag the four markers onto
@@ -71,12 +75,40 @@ The buttons along the bottom during a game (press and hold one to see what
 it does): **Say again** repeats what the app last said, **Enter move** lets
 you tap a move in on the screen, **Undo move** takes back the last move,
 **Re-find board** lines the grid up again if the phone or board moved, and
-**End game** records a win, loss or draw (**Resign** against the computer).
+**End game** records a win, loss or draw (**Resign** against the computer;
+online, it resigns or offers a draw, and **Undo move** becomes **Take
+back**).
 For development, `?debug` in the address shades the squares the camera
 thinks changed.
 
 **Settings** on the home screen holds the voice (with a Test button) and
 photo sharing.
+
+### Online games
+
+Two players, each at their own board with their own phone, play one game.
+
+1. One player chooses **Online**, picks a colour (and, optionally, types a
+   name), and taps **Start an online game**.
+2. They get a code like `QX7-K2M`. **Send the code** shares a link to it.
+3. The other player opens the link, or chooses **Online** and types the
+   code, and taps **Join**.
+4. Both set up their camera as usual.
+
+From then on, each phone reads its own player's moves. When the opponent
+moves, it says "Your opponent's move…" and shows an arrow; make that move on
+your board, like the computer's.
+
+- **Take back** asks the opponent to allow taking back your last move. If
+  they allow it, both phones show the position to set the board back to.
+- **End game** resigns or offers a draw. The kings-in-the-centre signal
+  isn't used online.
+- If a phone locks or loses signal, it reconnects and catches up by itself.
+  **Resume online game** on the home screen picks a game up again after the
+  page was closed.
+
+Games are kept on the relay for a day after the last move. Only the moves
+and the names typed go through it.
 
 ## Sharing photos
 
@@ -218,6 +250,7 @@ difference. The square classifier runs on
 index.html, styles.css     the page
 src/main.js                screens, buttons, frame loop
 src/game.js                turns, engine, PGN, game over
+src/online.js              online games: codes, join links, the connection to the relay
 src/engine.js              Stockfish in a Web Worker (+ tiny fallback player)
 src/speech.js              moves to words, text-to-speech
 src/storage.js             settings, calibration, saved games (localStorage)
@@ -228,7 +261,7 @@ src/vision/                board finding, geometry, sampling, change detection, 
                            square classifier (squareModel.js, boardFit.js, boardPhoto.js)
 models/squares.onnx        the square classifier (from tools/train/)
 tools/train/               training the square classifier on tuning photos
-tools/relay/               the photo relay players share through (a Cloudflare Worker)
+tools/relay/               the relay (a Cloudflare Worker): shared photos, and online games (room.js)
 src/ui/                    camera overlay and the on-screen board
 vendor/                    chess.js, Stockfish and ONNX Runtime Web, unmodified
 tests/                     in-browser tests (open tests/index.html)
@@ -302,6 +335,7 @@ Actions*. Free on public repositories.
 | Automatically record games in PGN | 1 | Done |
 | Two people over the board (app records) | 1+ | Done |
 | DGT-style results (kings in the centre) and auto new game | 1+ | Done |
+| Play online against another KnightVision player | 2 | Done (game code, through the relay) |
 | Play online through Lichess | 2 | |
 | Chess.com integration | 2 | Subject to API access |
 | Game analysis and coaching | 3 | |

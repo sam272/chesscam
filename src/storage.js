@@ -37,7 +37,8 @@ function write(key, value) {
 }
 
 export const DEFAULT_SETTINGS = {
-  opponent: 'computer', // 'computer' | 'person'
+  opponent: 'computer', // 'computer' | 'person' | 'online'
+  myName: '', // online games: shown to the opponent
   whiteName: '',
   blackName: '',
   playAs: 'w', // 'w' | 'b' | 'random'

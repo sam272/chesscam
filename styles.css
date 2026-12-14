@@ -153,7 +153,27 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   min-height: 44px;
 }
 body:not(.mode-person) .vs-person,
-body.mode-person .vs-computer { display: none; }
+body.mode-person .vs-computer,
+body:not(.mode-online) .vs-online,
+body.mode-online .vs-engine { display: none; }
+body.mode-online .names.vs-online { grid-template-columns: 1fr; }
+.join { margin: 14px 0 4px; padding-top: 12px; border-top: 1px solid var(--border); }
+.join.invited { margin: 0 0 14px; padding: 12px; border: 2px solid var(--accent); border-radius: var(--radius); background: var(--action-bg); }
+.join-row { display: flex; gap: 8px; }
+.join-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  min-height: 44px;
+}
+.join-row input::placeholder { text-transform: none; letter-spacing: normal; }
 .segmented button[aria-checked="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
 
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -288,6 +308,9 @@ button.link {
   margin-bottom: 10px;
 }
 .banner > span { flex: 1 1 160px; font-weight: 600; }
+.banner.online-banner { background: var(--surface); border: 1px solid var(--border); }
+.banner.online-banner > span { font-weight: 400; }
+.banner.offer-banner { background: var(--action-bg); border: 1px solid var(--accent); }
 .banner > span.check-text { flex-basis: 100%; }
 .banner > span.check-text.muted { font-weight: 400; }
 .candidate-buttons { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }

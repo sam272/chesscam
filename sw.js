@@ -4,7 +4,7 @@
 // reuse files for 10 minutes, which otherwise hands out an old copy (or a
 // mix of old and new files) right after a deploy. Unchanged files come back
 // as a quick "not modified" and aren't downloaded again.
-const VERSION = 'knightvision-v29';
+const VERSION = 'knightvision-v30';
 
 const CORE = [
   './',
@@ -19,6 +19,7 @@ const CORE = [
   'src/config.js',
   'src/engine.js',
   'src/game.js',
+  'src/online.js',
   'src/speech.js',
   'src/storage.js',
   'src/sources/camera.js',

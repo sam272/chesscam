@@ -161,3 +161,25 @@ export const MODEL = {
 export const SHARING = {
   relayUrl: 'https://knightvision-relay.sam272.workers.dev',
 };
+
+// Online games (online.js): the same relay passes the moves between the two
+// phones (tools/relay/room.js). For development, ?relay=http://127.0.0.1:8787
+// in the address uses a local one (npx wrangler dev in tools/relay).
+export const ONLINE = {
+  relayUrl: localRelay() || SHARING.relayUrl,
+  // Reconnecting after the connection drops: waits in seconds, the last repeated.
+  retrySeconds: [1, 2, 4, 8, 15],
+  // A keep-alive every this many seconds; no answer for staleSeconds means
+  // the connection died quietly (a phone network change): reconnect.
+  pingSeconds: 20,
+  staleSeconds: 50,
+};
+
+function localRelay() {
+  try {
+    const url = new URLSearchParams(globalThis.location?.search || '').get('relay');
+    return url && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(url) ? url : null;
+  } catch {
+    return null;
+  }
+}

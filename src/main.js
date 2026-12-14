@@ -2,7 +2,7 @@
 // the vision code and the game.
 
 import { Chess } from '../vendor/chessjs/chess.js';
-import { APP_NAME, VISION, MATCH, MODEL, SHARING } from './config.js';
+import { APP_NAME, VISION, MATCH, MODEL, SHARING, ONLINE } from './config.js';
 import { Engine, LEVELS } from './engine.js';
 import { Speaker, voiceLabel, inVoiceLang } from './speech.js';
 import { Game, lichessAnalysisUrl } from './game.js';
@@ -21,6 +21,7 @@ import { BoardView } from './ui/boardView.js';
 import { SquareModel } from './vision/squareModel.js';
 import { captureBoard } from './vision/boardPhoto.js';
 import { checkPosition, describeCheck } from './vision/boardFit.js';
+import { RoomLink, relayTransport, createRoom, joinRoom, normalCode, showCode, joinLink, codeFromHash } from './online.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE_NAME = ['at the bottom', 'on the left', 'at the top', 'on the right'];
@@ -58,6 +59,9 @@ const app = {
   cornerNote: '', // extra advice shown with the calibration status
   wakeLock: null,
   model: new SquareModel(), // the square classifier; loads when a camera game starts
+  online: null, // an online game being set up: { code, seat, color, names, host }
+  room: null, // the online game's connection (online.js RoomLink)
+  roomGone: '', // why the online game can't be reached any more
   lastPhoto: null, // the board photo the last move was read from
   looks: [], // what the camera made of its last few still boards (see noteLook)
 };
@@ -80,6 +84,8 @@ function show(screen) {
 $('btn-home').addEventListener('click', goHome);
 
 function goHome() {
+  closeRoom();
+  app.online = null;
   stopLoop();
   hideSelfCheck();
   app.source?.stop();
@@ -96,6 +102,9 @@ function refreshHome() {
   const s = app.settings;
   const person = s.opponent === 'person';
   document.body.classList.toggle('mode-person', person);
+  document.body.classList.toggle('mode-online', s.opponent === 'online');
+  $('btn-start-camera').textContent = s.opponent === 'online' ? 'Start an online game' : 'Set up the camera';
+  if (document.activeElement !== $('opt-my-name')) $('opt-my-name').value = s.myName;
   document.querySelectorAll('.segmented [data-opponent]').forEach((b) => {
     b.setAttribute('aria-checked', String(b.dataset.opponent === s.opponent));
   });
@@ -117,7 +126,7 @@ function refreshHome() {
     } catch {
       /* ignore */
     }
-    $('btn-resume').textContent = `Resume game (move ${Math.floor(n.history().length / 2) + 1})`;
+    $('btn-resume').textContent = `Resume ${saved.opponent === 'online' ? 'online ' : ''}game (move ${Math.floor(n.history().length / 2) + 1})`;
   }
   renderGamesList();
 }
@@ -139,7 +148,7 @@ document.querySelectorAll('.segmented [data-opponent]').forEach((b) =>
     saveSettings();
   }),
 );
-for (const [id, key] of [['opt-white-name', 'whiteName'], ['opt-black-name', 'blackName']]) {
+for (const [id, key] of [['opt-white-name', 'whiteName'], ['opt-black-name', 'blackName'], ['opt-my-name', 'myName']]) {
   $(id).addEventListener('input', (e) => {
     app.settings[key] = e.target.value;
     settingsStore.save(app.settings);
@@ -179,7 +188,10 @@ $('btn-voice-test').addEventListener('click', () => {
   app.speaker.unlock();
   app.speaker.say('Knight, G 1 to F 3. Check.');
 });
-$('btn-start-camera').addEventListener('click', () => startSetup('camera', null));
+$('btn-start-camera').addEventListener('click', () => {
+  if (app.settings.opponent === 'online') startOnline();
+  else startSetup('camera', null);
+});
 // The simulator is for development: offered only with ?simulator in the
 // address.
 const SIMULATOR = new URLSearchParams(location.search).has('simulator');
@@ -187,8 +199,203 @@ $('btn-start-sim').hidden = !SIMULATOR;
 $('btn-start-sim').addEventListener('click', () => startSetup('simulator', null));
 $('btn-resume').addEventListener('click', () => {
   const saved = currentGame.load();
-  if (saved) startSetup(saved.source === 'simulator' && SIMULATOR ? 'simulator' : 'camera', saved);
+  if (!saved) return;
+  if (saved.opponent === 'online' && saved.online) openRoom({ code: saved.online.code, seat: saved.online.seat, color: saved.playerColor });
+  startSetup(saved.source === 'simulator' && SIMULATOR ? 'simulator' : 'camera', saved);
 });
+
+// ============================================================ online games
+
+const relay = relayTransport(ONLINE.relayUrl);
+
+/** Start an online game: get a code from the relay, then set up the camera. */
+async function startOnline() {
+  app.speaker.unlock(); // (while the tap still counts as one)
+  let color = app.settings.playAs;
+  if (color === 'random') color = Math.random() < 0.5 ? 'w' : 'b';
+  const made = await askRelay($('btn-start-camera'), 'Starting…', () => createRoom(relay, { color, name: app.settings.myName.trim() }));
+  if (!made) return;
+  app.online = { code: made.code, seat: made.seat, color: made.color, names: made.names, host: true };
+  openRoom(app.online);
+  startSetup(SIMULATOR ? 'simulator' : 'camera', null); // (?simulator: development)
+}
+
+/** Join an online game by its code. */
+async function joinOnline() {
+  app.speaker.unlock();
+  const code = normalCode($('opt-join-code').value);
+  if (!code) {
+    homeError('Type the 6-character code your opponent sent, like QX7-K2M.');
+    return;
+  }
+  const kind = SIMULATOR ? 'simulator' : 'camera';
+  // This phone's own game in progress: pick it up again.
+  const saved = currentGame.load();
+  if (saved?.opponent === 'online' && saved.online?.code === code) {
+    openRoom({ code, seat: saved.online.seat, color: saved.playerColor });
+    startSetup(kind, saved);
+    return;
+  }
+  const joined = await askRelay($('btn-join'), 'Joining…', () => joinRoom(relay, code, { name: app.settings.myName.trim() }));
+  if (!joined) return;
+  app.online = { code, seat: joined.seat, color: joined.color, names: joined.names, host: false };
+  openRoom(app.online);
+  startSetup(kind, null);
+}
+
+$('btn-join').addEventListener('click', joinOnline);
+$('opt-join-code').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') joinOnline();
+});
+
+/** Ask the relay something, with the button showing it's busy; errors are shown on the home screen. */
+async function askRelay(button, busyText, fn) {
+  const text = button.textContent;
+  button.disabled = true;
+  button.textContent = busyText;
+  $('home-error').hidden = true;
+  try {
+    return await fn();
+  } catch (err) {
+    homeError(err.message || String(err));
+    return null;
+  } finally {
+    button.disabled = false;
+    button.textContent = text;
+  }
+}
+
+function homeError(text) {
+  $('home-error').textContent = text;
+  $('home-error').hidden = false;
+}
+
+/** Connect to an online game (while setting up the camera, too: the code and who's joined show there). */
+function openRoom(seat) {
+  closeRoom();
+  app.roomGone = '';
+  app.room = new RoomLink(relay, seat);
+  app.room.addEventListener('state', renderOnline);
+  app.room.addEventListener('connection', renderOnline);
+  app.room.addEventListener('gone', (e) => {
+    app.roomGone = e.detail.message;
+    if (app.screen === 'game') setStatus(e.detail.message, 'warn');
+    renderOnline();
+  });
+  app.room.connect();
+}
+
+function closeRoom() {
+  app.game?.attachRoom(null);
+  app.room?.close();
+  app.room = null;
+}
+
+/** Send the join link: the share sheet where there is one, else copy it. */
+async function shareCode(code, button) {
+  const url = joinLink(code);
+  const text = `Play chess with me on KnightVision, each at our own board. Game code ${showCode(code)}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'KnightVision game', text, url });
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(`${text}: ${url}`);
+    const was = button.textContent;
+    button.textContent = 'Link copied';
+    setTimeout(() => (button.textContent = was), 2000);
+  } catch {
+    window.prompt('Send your opponent this link:', url);
+  }
+}
+
+/** The online game shown on this screen, if any: { code, color }. */
+function onlineShown() {
+  const g = app.game;
+  if (app.screen === 'game') return g?.isOnline && g.phase !== 'over' ? { code: g.online.code, color: g.playerColor } : null;
+  if (app.screen !== 'calibrate') return null;
+  if (app.online) return app.online;
+  if (app.resuming?.opponent === 'online' && app.resuming.online) return { code: app.resuming.online.code, color: app.resuming.playerColor };
+  if (app.recalibrating && g?.isOnline) return { code: g.online.code, color: g.playerColor };
+  return null;
+}
+
+/** The online game's code, players and connection, on the setup and game screens. */
+function renderOnline() {
+  const g = app.game;
+  const info = onlineShown();
+  const inGame = !!info && app.screen === 'game';
+  $('online-banner').hidden = !inGame;
+  $('cal-online').hidden = !info || inGame;
+  $('offer-banner').hidden = true;
+  if (!info) return;
+  const st = app.room?.state;
+  const them = info.color === 'w' ? 'b' : 'w';
+  const side = info.color === 'w' ? 'White' : 'Black';
+  const name = st?.names?.[them];
+  let text;
+  if (app.roomGone) text = app.roomGone;
+  else if (!st) text = `Online game ${showCode(info.code)}. Connecting…`;
+  else if (!st.joined[them]) text = `Online game ${showCode(info.code)}: you play ${side}. Send your opponent the code.`;
+  else if (!app.room.connected) text = `You play ${side}${name ? ` against ${name}` : ''}. Not connected: reconnecting…`;
+  else text = `You play ${side} against ${name || 'your opponent'}${st.present[them] ? '.' : ', who isn’t connected right now.'}`;
+  const share = !!st && !st.joined[them] && !app.roomGone;
+  $('online-text').textContent = $('cal-online-text').textContent = text;
+  $('btn-online-share').hidden = $('btn-cal-online-share').hidden = !share;
+  // An offer waiting for an answer.
+  const offer = inGame && st?.offer;
+  if (!offer) return;
+  const mine = offer.by === info.color;
+  const draw = offer.kind === 'draw';
+  const last = draw || mine ? null : g.pending?.color === them ? g.pending.san : g.chess.history({ verbose: true }).filter((m) => m.color === them).at(-1)?.san;
+  $('offer-text').textContent = mine
+    ? draw ? 'Draw offered. Waiting for your opponent’s answer…' : 'Asked your opponent to take back your last move…'
+    : draw ? 'Your opponent offers a draw.' : `Your opponent asks to take back their last move${last ? ` (${last})` : ''}.`;
+  $('btn-offer-yes').hidden = mine;
+  $('btn-offer-yes').textContent = draw ? 'Accept draw' : 'Allow';
+  $('btn-offer-no').textContent = mine ? 'Withdraw' : draw ? 'Decline' : 'Don’t allow';
+  $('offer-banner').hidden = false;
+}
+
+for (const id of ['btn-online-share', 'btn-cal-online-share']) {
+  $(id).addEventListener('click', () => {
+    const code = app.game?.isOnline && app.screen === 'game' ? app.game.online.code : app.online?.code || app.room?.code;
+    if (code) shareCode(code, $(id));
+  });
+}
+$('btn-offer-yes').addEventListener('click', () => app.game?.answerOffer(true));
+$('btn-offer-no').addEventListener('click', () => {
+  const st = app.room?.state;
+  if (st?.offer?.by === app.game?.playerColor) app.game.cancelOffer();
+  else app.game?.answerOffer(false);
+});
+
+// Opened from a join link (…#join=QX7K2M): online, with the code filled in.
+// (Or the link was opened while the app was already on the screen.)
+function openedFromLink() {
+  const code = codeFromHash();
+  if (!code) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (app.screen !== 'home') return;
+  app.settings.opponent = 'online';
+  settingsStore.save(app.settings);
+  $('opt-join-code').value = showCode(code);
+  // Joining comes first, above starting a game of their own.
+  const join = $('join-section');
+  join.classList.add('invited');
+  const opponentField = $('lbl-opponent').closest('.field');
+  opponentField.after(join);
+  $('join-label').textContent = 'You’ve been sent a game. Tap Join, then set up your board and camera.';
+  $('btn-join').classList.add('primary');
+  join.insertBefore($('opt-my-name').closest('.field'), join.querySelector('.join-row')); // (their name goes with joining too)
+  $('or-own').hidden = false;
+  refreshHome();
+}
+window.addEventListener('hashchange', openedFromLink);
 
 function renderGamesList() {
   const games = gameArchive.list();
@@ -288,6 +495,7 @@ function enterCalibration() {
   app.cornerNote = '';
   startAutoFind({ delay: 700 }); // let the camera's exposure settle first
   $('btn-cal-done').textContent = midGame ? 'Continue game' : 'Start game';
+  renderOnline();
   $('cal-board').hidden = !midGame;
   if (midGame) {
     const fen = midGameFen();
@@ -577,6 +785,7 @@ async function finishCalibration() {
       setCalStatus("That saved game couldn't be loaded.", 'warn');
       return;
     }
+    if (app.game.isOnline) app.game.attachRoom(app.room);
   } else {
     beginNewGame();
     selfCheck();
@@ -586,6 +795,14 @@ async function finishCalibration() {
 
 /** Start a game with the settings from the home screen. */
 function beginNewGame() {
+  if (app.online) {
+    const online = app.online;
+    app.online = null;
+    app.speaker.say(`New online game. You play ${online.color === 'w' ? 'white' : 'black'}.`);
+    app.game.start({ opponent: 'online', playerColor: online.color, announceOwnMoves: app.settings.announceOwnMoves, online });
+    app.game.attachRoom(app.room);
+    return;
+  }
   if (app.settings.opponent === 'person') {
     app.speaker.say('New game. White to move.');
     app.game.start({
@@ -640,12 +857,21 @@ function ensureGame() {
     if (app.game.watching) app.tracker.requestEvaluation();
   });
   app.game.addEventListener('status', (e) => setStatus(e.detail.text, e.detail.tone));
+  app.game.addEventListener('room', renderOnline);
   app.game.addEventListener('promotion', () => pickPromotion().then((p) => app.game.choosePromotion(p)));
   app.game.meta = { source: app.source.kind };
   app.game.addEventListener('over', (e) => {
     keepAwake(false);
     renderGamesList();
-    openPgn({ title: 'Game over', reason: `${e.detail.reason} (${e.detail.result})`, pgn: e.detail.pgn, finished: true });
+    // (Online, the next game is started from the home screen, with a new code.)
+    const online = app.game.isOnline;
+    openPgn({ title: 'Game over', reason: `${e.detail.reason} (${e.detail.result})`, pgn: e.detail.pgn, finished: !online });
+    if (online) {
+      renderOnline();
+      setTimeout(() => {
+        if (app.game?.phase === 'over' && app.game.room) closeRoom();
+      }, 3000);
+    }
   });
 }
 
@@ -693,6 +919,7 @@ function renderGame() {
   $('result-banner').hidden = s.phase !== 'confirm';
   if (s.phase === 'confirm') $('result-text').textContent = `Kings in the centre: ${g.resultText(g.proposal.result)}`;
   $('execute-banner').hidden = s.phase !== 'execute';
+  $('execute-text').textContent = `Waiting for you to make ${g.them}’s move…`;
   // Choices belong to one position and phase; drop them once either moves on.
   if ((s.phase !== 'human' && s.phase !== 'execute') || (app.candidates && app.candidates.fen !== s.fen)) {
     // (An undone-move case waits for the move that's actually played next.)
@@ -704,8 +931,14 @@ function renderGame() {
   $('btn-undo').disabled = s.phase === 'over' || (!s.history.length && !s.pending);
   $('btn-resign').disabled = s.phase === 'over';
   const resign = $('btn-resign');
-  resign.querySelector('.label').textContent = g.vsComputer ? 'Resign' : 'End game';
-  resign.dataset.tip = resign.title = g.vsComputer ? 'Resign this game (asks first)' : 'Record a win, loss or draw (asks first)';
+  resign.querySelector('.label').textContent = g.vsComputer && !g.isOnline ? 'Resign' : 'End game';
+  resign.dataset.tip = resign.title = g.isOnline
+    ? 'Resign or offer a draw (asks first)'
+    : g.vsComputer ? 'Resign this game (asks first)' : 'Record a win, loss or draw (asks first)';
+  const undo = $('btn-undo');
+  undo.querySelector('.label').textContent = g.isOnline ? 'Take back' : 'Undo move';
+  undo.dataset.tip = undo.title = g.isOnline ? 'Ask your opponent to take back your last move' : 'Take back the last move';
+  renderOnline();
 }
 
 // What the camera saw ------------------------------------------------------
@@ -880,7 +1113,7 @@ async function handleSettled(detail) {
     return;
   }
   if (app.game.phase === 'over') {
-    if (looksLikeNewGame(detail.features)) startNextGame();
+    if (!app.game.isOnline && looksLikeNewGame(detail.features)) startNextGame();
     return;
   }
   app.handling = true;
@@ -1067,6 +1300,10 @@ $('btn-repeat').addEventListener('click', () => app.game?.repeatAnnouncement());
 
 $('btn-undo').addEventListener('click', () => {
   setEnterMode(false);
+  if (app.game?.isOnline) {
+    app.game.requestTakeback();
+    return;
+  }
   const last = app.lastCameraMove;
   if (app.tuningCase) resolveTuning({ how: 'undo-pressed' });
   if (tuning.enabled && last && app.game && last.plies === app.game.chess.history().length) {
@@ -1158,17 +1395,21 @@ app.tracker.computeLive = app.debug;
 $('btn-resign').addEventListener('click', () => {
   const g = app.game;
   if (!g || g.phase === 'over') return;
-  if (g.vsComputer) {
+  if (g.vsComputer && !g.isOnline) {
     if (confirm('Resign this game?')) g.resign();
     return;
   }
   const dlg = $('dlg-end');
+  dlg.querySelectorAll('.end-person').forEach((b) => (b.hidden = g.isOnline));
+  dlg.querySelectorAll('.end-online').forEach((b) => (b.hidden = !g.isOnline));
   dlg.querySelectorAll('button').forEach(
     (b) =>
       (b.onclick = () => {
         dlg.close();
         if (b.dataset.end === 'draw') g.agreeDraw();
         else if (b.dataset.end === 'w' || b.dataset.end === 'b') g.resign(b.dataset.end);
+        else if (b.dataset.end === 'resign') g.resign();
+        else if (b.dataset.end === 'offer-draw') g.offerDraw();
       }),
   );
   dlg.showModal();
@@ -1194,7 +1435,7 @@ async function onBoardTap(sq) {
   }
   if (g.phase !== 'human' && g.phase !== 'execute') return;
   const turn = g.chess.turn();
-  const whose = g.vsComputer ? (turn === g.playerColor ? 'your' : "the computer's") : `${g.sideLabel(turn)}'s`;
+  const whose = g.vsComputer ? (turn === g.playerColor ? 'your' : `${g.them}'s`) : `${g.sideLabel(turn)}'s`;
   // Select (or switch to) one of the moving side's pieces.
   const trySelect = () => {
     const piece = g.chess.get(sq);
@@ -1207,7 +1448,7 @@ async function onBoardTap(sq) {
       return false;
     }
     if (g.phase === 'execute' && sq !== g.pending.from) {
-      setStatus(`Tap the computer's piece on ${g.pending.from}.`, 'warn');
+      setStatus(`Tap ${g.them}'s piece on ${g.pending.from}.`, 'warn');
       return false;
     }
     const moves = g.chess.moves({ square: sq, verbose: true });
@@ -1519,6 +1760,7 @@ refreshHome();
 retireUploadToken();
 applyTuningSettings();
 show('home');
+openedFromLink();
 
 // Handy for debugging from the browser console.
 window.knightvision = app;
